@@ -59,7 +59,7 @@ ul { margin: 0; padding-left: 18px; }
 </section>
 <section>
   <h2>Sources</h2>
-  <p class="note" style="margin-bottom:10px">Summaries were written by <span id="model"></span> and may be wrong. Tokens are <span id="token-method"></span>.</p>
+  <p class="note" style="margin-bottom:10px">Summaries were written by <span id="model"></span> and may be wrong. Tokens are estimated as characters / 4.</p>
   <div class="sources" id="sources"></div>
 </section>
 <section>
@@ -91,7 +91,6 @@ path.firstElementChild.textContent = DATA.recipe;
 setLinked("purpose", DATA.purpose.trim());
 setLinked("provenance", DATA.provenance.trim());
 set("model", DATA.model);
-set("token-method", DATA.token_method);
 set("size", `${total.toLocaleString()} tokens in ${DATA.sources.length} sources. The recipe's budget is ${DATA.budget.toLocaleString()} tokens, a limit it sets for itself; agent ctx refuses to build a context larger than that.`);
 const budget = document.getElementById("budget");
 budget.firstElementChild.style.width = `${Math.min(100, 100 * total / DATA.budget)}%`;

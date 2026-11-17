@@ -8,7 +8,6 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict
 from pathlib import Path
 
-from agent_tools import tokens
 from agent_tools.ctx import (
     FENCE,
     HEADING,
@@ -18,7 +17,7 @@ from agent_tools.ctx import (
     Source,
     SourceError,
     load_recipe,
-    read_source,
+    resolve,
 )
 
 TEMPLATE = Path(__file__).with_name("overview.html")
@@ -36,16 +35,14 @@ MAX_SUMMARISED_CHARS = 600_000
 
 def write_overview(recipe_path: Path, model: str) -> Path:
     recipe = load_recipe(recipe_path)
-    counter = tokens.counter()
     with ThreadPoolExecutor() as pool:
         sources = list(
             pool.map(
-                lambda uri: read_source(uri, recipe_path.parent, counter),
+                lambda uri: Source(uri, resolve(uri, recipe_path.parent)),
                 recipe.sources,
             )
         )
         summaries = list(pool.map(lambda s: summarise(s, model), sources))
-        summarised = list(pool.map(lambda s: summarised_tokens(s, counter), sources))
     data = {
         "name": recipe_path.stem,
         "recipe": str(recipe_path),
@@ -55,10 +52,9 @@ def write_overview(recipe_path: Path, model: str) -> Path:
         "provenance": recipe.provenance,
         "exclusions": [asdict(e) for e in recipe.exclusions],
         "model": model,
-        "token_method": counter.method,
         "sources": [
-            describe(s, summary, n, source_url(s.uri, recipe_path.parent))
-            for s, summary, n in zip(sources, summaries, summarised)
+            describe(s, summary, source_url(s.uri, recipe_path.parent))
+            for s, summary in zip(sources, summaries)
         ],
     }
     page = Path(tempfile.mkdtemp(prefix="agent-overview-")) / f"{recipe_path.stem}.html"
@@ -66,22 +62,15 @@ def write_overview(recipe_path: Path, model: str) -> Path:
     return page
 
 
-def describe(source: Source, summary: str, summarised: int, url: str | None) -> dict:
+def describe(source: Source, summary: str, url: str | None) -> dict:
     return {
         "uri": source.uri,
         "url": url,
         "tokens": source.tokens,
-        "summarised_tokens": summarised,
+        "summarised_tokens": min(len(source.text), MAX_SUMMARISED_CHARS) // 4,
         "summary": summary,
         "headings": headings(source.text, url),
     }
-
-
-def summarised_tokens(source: Source, counter: tokens.Counter) -> int:
-    """The tokens of the part of the source that its summary was written from."""
-    if len(source.text) <= MAX_SUMMARISED_CHARS:
-        return source.tokens
-    return counter.count(source.text[:MAX_SUMMARISED_CHARS])
 
 
 def source_url(uri: str, base: Path) -> str | None:

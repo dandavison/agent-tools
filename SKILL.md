@@ -19,7 +19,6 @@ The full help of every command is at the end of this file, so you do not need `-
 - `agent run -m MODEL` runs a prompt non-interactively; the answer goes to stdout. Pass `-m`
   (or set `AGENT_MODEL`): without a terminal there is no model menu.
 - `agent ctx` prints a context as Markdown. It only reads.
-- `agent count-tokens` prints Claude's token count of files or stdin. It only reads.
 - `agent prepare-session` prepares a context recipe (below).
 - `agent overview RECIPE.toml` opens a page summarising a recipe's sources in the browser.
 - `agent sessions` finds and reads past sessions (below). `agent sessions resume` and
@@ -207,24 +206,12 @@ Options:
   --help          Show this message and exit.
 
 Commands:
-  count-tokens
-    Print how many tokens Claude counts in FILES, or stdin, sent as one user message.
-
-    Counted by Anthropic's token counting API (POST /v1/messages/count_tokens), with the credentials
-    the Anthropic SDK finds: ANTHROPIC_API_KEY, ANTHROPIC_AUTH_TOKEN, or an `ant auth login`
-    profile. With none, estimated as characters / 2.6, and stderr says so. If the API fails, so does
-    this; it does not estimate.
-
-    agent count-tokens notes.md plan.md
-    agent ctx issue:212 | agent count-tokens
-
   ctx
     Print an agent's context, built from SOURCES or a RECIPE.toml, as Markdown.
 
     It starts with a manifest of the sources and their token counts. Every source is included raw;
     if they exceed --budget, the manifest goes to stderr and nothing is output. Quote a source that
-    has options. Tokens are counted as by agent count-tokens, for claude-opus-5-5, one source per
-    request; the manifest says whether they were counted or estimated.
+    has options.
 
     issue:N | issue:URL | GITHUB_ISSUE_URL         the body and comments (N: log repo)
     issue:N#issuecomment-ID                        one comment

@@ -4,14 +4,11 @@ import inspect
 import json
 import os
 import subprocess
-import sys
 from pathlib import Path
-from typing import TextIO
 
 import click
 
 import agent_sessions.cli
-from agent_tools import tokens
 from agent_tools.ctx import OverBudget, SourceError, build, build_recipe
 from agent_tools.describe import describe_issues
 from agent_tools.overview import write_overview
@@ -199,9 +196,7 @@ def ctx_command(
 
     It starts with a manifest of the sources and their token counts. Every source is
     included raw; if they exceed --budget, the manifest goes to stderr and nothing is
-    output. Quote a source that has options. Tokens are counted as by agent count-tokens,
-    for claude-opus-5-5, one source per request; the manifest says whether they were
-    counted or estimated.
+    output. Quote a source that has options.
 
     \b
     issue:N | issue:URL | GITHUB_ISSUE_URL         the body and comments (N: log repo)
@@ -234,35 +229,7 @@ def ctx_command(
     except OverBudget as e:
         click.echo(e.manifest, err=True, nl=False)
         raise click.ClickException("over budget; compression is not implemented") from e
-    except (SourceError, tokens.CountError) as e:
-        raise click.ClickException(str(e)) from e
-
-
-@cli.command("count-tokens")
-@click.argument("files", nargs=-1, type=click.File())
-@click.option(
-    "-m",
-    "--model",
-    default=tokens.MODEL,
-    show_default=True,
-    help="Anthropic model ID, whose tokenizer counts.",
-)
-def count_tokens_command(files: tuple[TextIO, ...], model: str) -> None:
-    """Print how many tokens Claude counts in FILES, or stdin, sent as one user message.
-
-    Counted by Anthropic's token counting API (POST /v1/messages/count_tokens), with the
-    credentials the Anthropic SDK finds: ANTHROPIC_API_KEY, ANTHROPIC_AUTH_TOKEN, or an
-    `ant auth login` profile. With none, estimated as characters / 2.6, and stderr says so.
-    If the API fails, so does this; it does not estimate.
-
-    \b
-    agent count-tokens notes.md plan.md
-    agent ctx issue:212 | agent count-tokens
-    """
-    text = "".join(f.read() for f in files) if files else sys.stdin.read()
-    try:
-        click.echo(tokens.counter(model).count(text))
-    except tokens.CountError as e:
+    except SourceError as e:
         raise click.ClickException(str(e)) from e
 
 
@@ -302,7 +269,7 @@ def overview_command(recipe: Path, model: str) -> None:
     """
     try:
         page = write_overview(recipe.absolute(), model)
-    except (SourceError, tokens.CountError) as e:
+    except SourceError as e:
         raise click.ClickException(str(e)) from e
     click.echo(page)
     subprocess.run(["open", str(page)], check=True)
@@ -347,7 +314,7 @@ def quiz_command(
             return pick
 
         quiz(recipe.absolute(), pick)
-    except (SourceError, tokens.CountError) as e:
+    except SourceError as e:
         raise click.ClickException(str(e)) from e
 
 
