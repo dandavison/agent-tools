@@ -222,6 +222,79 @@ def test_path_source_includes_each_matching_file(home: Path) -> None:
     assert out.index("alpha") < out.index("### notes/b.md\n") < out.index("bravo")
 
 
+def git_repo(home: Path) -> tuple[Path, str]:
+    """A repo whose first commit is returned; a later commit and the working tree both
+    change notes/a.md, so reading either shows as `changed`."""
+    repo = home / "repo"
+    git = ["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t"]
+    repo.mkdir()
+    subprocess.run([*git, "init", "-q", "-b", "main"], check=True)
+    for path, text in {
+        "notes/a.md": "# A\nalpha\n",
+        "notes/b.md": "bravo\n",
+        "notes/deep/c.md": "charlie\n",
+        "top.md": "top\n",
+    }.items():
+        (repo / path).parent.mkdir(parents=True, exist_ok=True)
+        (repo / path).write_text(text)
+    subprocess.run([*git, "add", "."], check=True)
+    subprocess.run([*git, "commit", "-qm", "first"], check=True)
+    first = subprocess.run(
+        [*git, "rev-parse", "HEAD"], capture_output=True, text=True, check=True
+    ).stdout.strip()
+    (repo / "notes" / "a.md").write_text("changed\n")
+    subprocess.run([*git, "commit", "-qam", "second"], check=True)
+    (repo / "notes" / "a.md").write_text("changed again\n")
+    return repo, first
+
+
+def test_git_source_includes_each_matching_file_at_the_revision(home: Path) -> None:
+    _, first = git_repo(home)
+    result = ctx(home, f"git:repo@{first}:notes/*.md")
+    assert result.returncode == 0, result.stderr
+    out = result.stdout
+    assert out.index("### notes/a.md\n") < out.index("#### A\nalpha\n")
+    assert out.index("alpha") < out.index("### notes/b.md\n") < out.index("bravo")
+    assert "changed" not in out
+    assert "charlie" not in out
+    assert "top" not in out
+
+
+def test_git_source_says_which_commit_a_revision_resolved_to(home: Path) -> None:
+    repo, _ = git_repo(home)
+    head = subprocess.run(
+        ["git", "-C", str(repo), "rev-parse", "main"],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.strip()
+    result = ctx(home, "git:repo@main:notes/a.md")
+    assert result.returncode == 0, result.stderr
+    assert f"Commit: {head}\n" in result.stdout
+    assert "\nchanged\n" in result.stdout
+
+
+def test_git_source_double_star_matches_any_depth(home: Path) -> None:
+    git_repo(home)
+    result = ctx(home, "git:repo@main:notes/**/*.md")
+    assert result.returncode == 0, result.stderr
+    assert "### notes/b.md\n" in result.stdout
+    assert "### notes/deep/c.md\n" in result.stdout
+    assert "top" not in result.stdout
+
+
+@pytest.mark.parametrize(
+    "source",
+    ["git:repo@main:nothing/*.md", "git:repo@no-such-rev:notes/*.md", "git:repo"],
+)
+def test_git_source_that_reads_nothing_is_rejected(home: Path, source: str) -> None:
+    git_repo(home)
+    result = ctx(home, source)
+    assert result.returncode != 0
+    assert result.stdout == ""
+    assert source in result.stderr
+
+
 def test_manifest_reports_tokens_against_budget(home: Path) -> None:
     result = ctx(home, "--budget", "1000", "issue:212")
     assert result.returncode == 0, result.stderr
