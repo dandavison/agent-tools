@@ -14,8 +14,9 @@ import orjson
 import pytest
 from conftest import assistant, last_prompt, text_block, user
 
-from agent_sessions import index, resume, wormhole
+from agent_sessions import cli, db, index, resume, wormhole
 from agent_sessions.models import Running
+from agent_sessions.sources.claude import ClaudeSource
 
 NATIVE = "7e90a7c6-ce43-4dfd-9d7c-8eb01ac7ccf2"
 
@@ -191,3 +192,39 @@ def test_a_running_session_is_focused_but_a_fork_of_it_is_not(
     resume.resume(session)
     resume.resume(session, fork=True)
     assert [call["pid"] for call in resumes] == [4242, None]
+
+
+# --- the id the agent prints as it exits -------------------------------------
+
+
+@pytest.mark.parametrize("named_as", [NATIVE, NATIVE[:8], f"claude:{NATIVE}"])
+def test_a_session_that_ended_since_the_last_sync_is_resumed_by_the_id_it_printed(
+    tmp_path: Path,
+    resumes: list[dict],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    named_as: str,
+) -> None:
+    """`claude --resume <uuid>`, copied off the screen: no sync has seen that session yet."""
+    cwd = tmp_path / "src" / "wormhole"
+    cwd.mkdir(parents=True)
+    records: list[dict[str, Any]] = [
+        user("u1", None, "why is conform relocating worktrees", cwd=str(cwd)),
+        assistant("a1", "u1", [text_block("Because of submodules.")], "req_1"),
+        last_prompt("a1"),
+    ]
+    projects = tmp_path / "projects" / encoded(cwd)
+    projects.mkdir(parents=True)
+    (projects / f"{NATIVE}.jsonl").write_bytes(b"".join(orjson.dumps(r) + b"\n" for r in records))
+    monkeypatch.setattr(index.SOURCES["claude"], "root", tmp_path / "projects")
+    monkeypatch.setitem(
+        index.SOURCES, "claude-personal", ClaudeSource(tmp_path / "personal", "claude-personal")
+    )
+    monkeypatch.setattr(wormhole, "worktrees", lambda: [wormhole.Worktree("wormhole", str(cwd))])
+    monkeypatch.setattr(db, "DB_PATH", tmp_path / "index.db")
+
+    code = cli.run(["resume", named_as])
+
+    assert code == 0, capsys.readouterr().err
+    (call,) = resumes
+    assert call["command"].endswith(f"claude -r {NATIVE}")
