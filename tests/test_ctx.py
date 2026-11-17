@@ -1,4 +1,5 @@
-"""Tests for agent ctx, using fake gh, agent sessions, slack-fetch, notion-fetch and tracecli."""
+"""Tests for agent ctx, using fake gh, agent sessions, slack-fetch, notion-fetch, tracecli and
+Anthropic API."""
 
 from __future__ import annotations
 
@@ -6,9 +7,17 @@ import json
 import os
 import subprocess
 import sys
+import threading
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import pytest
+
+if TYPE_CHECKING:
+    # At run time `conftest` is tests/sessions/conftest.py, which is on the path.
+    from conftest import FakeAnthropic
+
+pytestmark = pytest.mark.usefixtures("no_anthropic_credentials")
 
 AGENT = Path(sys.executable).parent / "agent"
 
@@ -307,6 +316,77 @@ def test_over_budget_fails_with_manifest_and_no_output(home: Path) -> None:
     assert result.stdout == ""
     assert "| issue:212 | raw |" in result.stderr
     assert "/ 5" in result.stderr
+
+
+def test_without_credentials_tokens_are_estimated_as_characters_over_2_6(
+    home: Path,
+) -> None:
+    (home / "big.md").write_text("x" * 2600)
+    # The source is the file with a heading: 2611 characters.
+    result = ctx(home, "--budget", "1004", "path:big.md")
+    assert result.returncode == 0, result.stderr
+    assert "| path:big.md | raw | 1004 |" in result.stdout
+    assert (
+        "\nTotal: 1004 / 1004 tokens (estimated as characters / 2.6).\n"
+        in result.stdout
+    )
+    assert "estimated as characters / 2.6" in result.stderr
+    over = ctx(home, "--budget", "1003", "path:big.md")
+    assert over.returncode != 0
+    assert over.stdout == ""
+
+
+def test_with_credentials_each_source_is_counted_by_the_api(
+    home: Path, anthropic_api: FakeAnthropic
+) -> None:
+    (home / "a.md").write_text("alpha\n")
+    (home / "b.md").write_text("bravo bravo\n")
+    result = ctx(home, "path:a.md", "path:b.md")
+    assert result.returncode == 0, result.stderr
+    assert result.stderr == ""
+    assert [r["model"] for r in anthropic_api.requests] == ["claude-opus-5-5"] * 2
+    counted = [r["messages"][0]["content"] for r in anthropic_api.requests]
+    [a] = [text for text in counted if "alpha" in text]
+    [b] = [text for text in counted if "bravo" in text]
+    assert f"| path:a.md | raw | {len(a)} |" in result.stdout
+    assert f"| path:b.md | raw | {len(b)} |" in result.stdout
+    assert (
+        f"\nTotal: {len(a) + len(b)} tokens (counted with claude-opus-5-5).\n"
+        in result.stdout
+    )
+
+
+def test_with_credentials_the_budget_applies_to_counted_tokens(
+    home: Path, anthropic_api: FakeAnthropic
+) -> None:
+    """The fake API counts a token per character, which exceeds a budget that an estimate
+    would not."""
+    (home / "a.md").write_text("alpha\n")
+    result = ctx(home, "--budget", "10", "path:a.md")
+    assert result.returncode != 0
+    assert result.stdout == ""
+    assert "/ 10 tokens (counted with claude-opus-5-5)" in result.stderr
+
+
+def test_sources_are_counted_concurrently(
+    home: Path, anthropic_api: FakeAnthropic
+) -> None:
+    anthropic_api.barrier = threading.Barrier(2, timeout=5)
+    (home / "a.md").write_text("alpha\n")
+    (home / "b.md").write_text("bravo\n")
+    result = ctx(home, "path:a.md", "path:b.md")
+    assert result.returncode == 0, result.stderr
+    assert len(anthropic_api.requests) == 2
+
+
+def test_a_counting_failure_fails_with_no_output(
+    home: Path, anthropic_api: FakeAnthropic
+) -> None:
+    anthropic_api.status = 500
+    result = ctx(home, "issue:212")
+    assert result.returncode != 0
+    assert result.stdout == ""
+    assert "fake failure 500" in result.stderr
 
 
 def test_unknown_scheme_is_rejected(home: Path) -> None:

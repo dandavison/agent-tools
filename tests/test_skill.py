@@ -18,6 +18,7 @@ def test_reference_has_every_agent_and_agent_sessions_command() -> None:
     for command in [
         "run",
         "ctx",
+        "count-tokens",
         "new",
         "quiz",
         "overview",

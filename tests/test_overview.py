@@ -1,4 +1,4 @@
-"""Tests for agent overview, using fake agent-run and open."""
+"""Tests for agent overview, using fake agent-run, open and Anthropic API."""
 
 from __future__ import annotations
 
@@ -8,10 +8,17 @@ import re
 import subprocess
 import sys
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import pytest
 
-from agent_tools.overview import headings, source_url
+from agent_tools.overview import MAX_SUMMARISED_CHARS, headings, source_url
+
+if TYPE_CHECKING:
+    # At run time `conftest` is tests/sessions/conftest.py, which is on the path.
+    from conftest import FakeAnthropic
+
+pytestmark = pytest.mark.usefixtures("no_anthropic_credentials")
 
 AGENT = Path(sys.executable).parent / "agent"
 
@@ -97,6 +104,38 @@ def test_each_source_has_tokens_headings_and_a_summary(home: Path) -> None:
         "### Risks",
     ]
     assert notes["summary"].startswith("summary of")
+
+
+def test_without_credentials_the_page_says_tokens_are_estimated(home: Path) -> None:
+    result = overview(home)
+    assert result.returncode == 0, result.stderr
+    assert page_data(home)["token_method"] == "estimated as characters / 2.6"
+    assert "estimated as characters / 2.6" in result.stderr
+    page = Path((home / "bin" / "open.argv").read_text().strip()).read_text()
+    assert "characters / 4" not in page
+
+
+def test_with_credentials_each_source_is_counted_by_the_api(
+    home: Path, anthropic_api: FakeAnthropic
+) -> None:
+    assert overview(home).returncode == 0
+    data = page_data(home)
+    assert data["token_method"] == "counted with claude-opus-5-5"
+    counted = [r["messages"][0]["content"] for r in anthropic_api.requests]
+    notes, plan = data["sources"]
+    assert notes["tokens"] == len(next(text for text in counted if "Goals" in text))
+    assert plan["tokens"] == len(next(text for text in counted if "Steps" in text))
+
+
+def test_a_source_too_long_to_summarise_whole_says_how_much_was_summarised(
+    home: Path, anthropic_api: FakeAnthropic
+) -> None:
+    """The fake API counts a token per character."""
+    (home / "plan.md").write_text("# Steps\n" + "x" * MAX_SUMMARISED_CHARS)
+    assert overview(home).returncode == 0
+    plan = page_data(home)["sources"][1]
+    assert plan["tokens"] > MAX_SUMMARISED_CHARS
+    assert plan["summarised_tokens"] == MAX_SUMMARISED_CHARS
 
 
 def test_summaries_use_haiku_without_tools_by_default(home: Path) -> None:
