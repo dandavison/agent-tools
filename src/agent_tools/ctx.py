@@ -1,6 +1,10 @@
 """Build an agent's context from sources within a token budget, or from a recipe.
 
-The same sources always produce the same context: choosing them is done elsewhere.
+The same sources always produce the same context: choosing them is done elsewhere. The
+exception is the manifest's token counts, which are Claude's (see tokens.py): counted with
+Anthropic's token counting API, or, without Anthropic credentials, estimated as characters
+/ 2.6. The manifest says which.
+
 Every source is included raw. Compression is not implemented: if the sources exceed the
 budget, nothing is output.
 """
@@ -14,6 +18,8 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from glob import glob, translate
 from pathlib import Path
+
+from agent_tools import tokens
 
 HEADING = re.compile(r"^#{1,6}\s")
 FENCE = re.compile(r"^\s*(```|~~~)")
@@ -41,10 +47,7 @@ class OverBudget(Exception):
 class Source:
     uri: str
     text: str
-
-    @property
-    def tokens(self) -> int:
-        return len(self.text) // 4
+    tokens: int
 
 
 @dataclass
@@ -75,9 +78,10 @@ def build(
     base: Path = Path(),
     origin: str = "",
 ) -> str:
+    counter = tokens.counter()
     with ThreadPoolExecutor() as pool:
-        sources = list(pool.map(lambda uri: Source(uri, resolve(uri, base)), uris))
-    manifest = format_manifest(sources, budget)
+        sources = list(pool.map(lambda uri: read_source(uri, base, counter), uris))
+    manifest = format_manifest(sources, budget, counter.method)
     if budget is not None and sum(s.tokens for s in sources) > budget:
         raise OverBudget(manifest)
     preamble = f"Purpose: {purpose.strip()}\n\n" if purpose else ""
@@ -153,6 +157,11 @@ def check_keys(
         raise ValueError(f"missing {', '.join(sorted(missing))}")
     if unknown := table.keys() - required - optional:
         raise ValueError(f"unknown {', '.join(sorted(unknown))}")
+
+
+def read_source(uri: str, base: Path, counter: tokens.Counter) -> Source:
+    text = resolve(uri, base)
+    return Source(uri, text, counter.count(text))
 
 
 def resolve(uri: str, base: Path) -> str:
@@ -296,13 +305,13 @@ def format_exclusions(exclusions: tuple[Exclusion, ...]) -> str:
     )
 
 
-def format_manifest(sources: list[Source], budget: int | None) -> str:
+def format_manifest(sources: list[Source], budget: int | None, method: str) -> str:
     rows = "".join(f"| {s.uri} | raw | {s.tokens} |\n" for s in sources)
     total = sum(s.tokens for s in sources)
     limit = f" / {budget}" if budget is not None else ""
     return (
         "| source | included | tokens |\n|-|-|-|\n"
-        f"{rows}\nTotal: {total}{limit} tokens (estimated as characters / 4).\n"
+        f"{rows}\nTotal: {total}{limit} tokens ({method}).\n"
     )
 
 
