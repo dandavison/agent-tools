@@ -206,12 +206,20 @@ Options:
   --help          Show this message and exit.
 
 Commands:
+  count-tokens
+    Print Claude's tokens in FILES, or stdin, estimated as characters / 2.6.
+
+    The ratio was measured on one large context; it varies with the text.
+
+    agent count-tokens notes.md plan.md
+    agent ctx issue:212 | agent count-tokens
+
   ctx
     Print an agent's context, built from SOURCES or a RECIPE.toml, as Markdown.
 
-    It starts with a manifest of the sources and their token counts. Every source is included raw;
-    if they exceed --budget, the manifest goes to stderr and nothing is output. Quote a source that
-    has options.
+    It starts with a manifest of the sources and their token counts, estimated as by agent count-
+    tokens. Every source is included raw; if they exceed --budget, the manifest goes to stderr and
+    nothing is output. Quote a source that has options.
 
     issue:N | issue:URL | GITHUB_ISSUE_URL         the body and comments (N: log repo)
     issue:N#issuecomment-ID                        one comment

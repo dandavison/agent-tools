@@ -4,11 +4,14 @@ import inspect
 import json
 import os
 import subprocess
+import sys
 from pathlib import Path
+from typing import TextIO
 
 import click
 
 import agent_sessions.cli
+from agent_tools import tokens
 from agent_tools.ctx import OverBudget, SourceError, build, build_recipe
 from agent_tools.describe import describe_issues
 from agent_tools.overview import write_overview
@@ -194,9 +197,9 @@ def ctx_command(
 ) -> None:
     """Print an agent's context, built from SOURCES or a RECIPE.toml, as Markdown.
 
-    It starts with a manifest of the sources and their token counts. Every source is
-    included raw; if they exceed --budget, the manifest goes to stderr and nothing is
-    output. Quote a source that has options.
+    It starts with a manifest of the sources and their token counts, estimated as by
+    agent count-tokens. Every source is included raw; if they exceed --budget, the
+    manifest goes to stderr and nothing is output. Quote a source that has options.
 
     \b
     issue:N | issue:URL | GITHUB_ISSUE_URL         the body and comments (N: log repo)
@@ -231,6 +234,21 @@ def ctx_command(
         raise click.ClickException("over budget; compression is not implemented") from e
     except SourceError as e:
         raise click.ClickException(str(e)) from e
+
+
+@cli.command("count-tokens")
+@click.argument("files", nargs=-1, type=click.File())
+def count_tokens_command(files: tuple[TextIO, ...]) -> None:
+    """Print Claude's tokens in FILES, or stdin, estimated as characters / 2.6.
+
+    The ratio was measured on one large context; it varies with the text.
+
+    \b
+    agent count-tokens notes.md plan.md
+    agent ctx issue:212 | agent count-tokens
+    """
+    text = "".join(f.read() for f in files) if files else sys.stdin.read()
+    click.echo(tokens.estimate(text))
 
 
 @cli.command("describe-issues")

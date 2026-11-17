@@ -197,6 +197,7 @@ executable. `agent sessions` finds, indexes and resumes past sessions;
 | `agent pick` | Choose a model from `config/agent-models.toml`. |
 | `agent prices-refresh` | Cache OpenRouter's model list, used for codex costs. |
 | `agent ctx` | Build an agent's context from sources or a recipe within a token budget. No compression yet. |
+| `agent count-tokens` | Estimate Claude's tokens in files or stdin, as characters / 2.6. |
 | `agent new` | Prepare a session from a description or recipe, and start it on Enter. |
 | `agent prepare-session` | The prompt script that prepares a recipe. |
 | `agent exfiltrate` | The prompt script that gets sessions to write what they know into log issues. |

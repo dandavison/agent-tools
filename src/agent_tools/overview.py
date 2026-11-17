@@ -8,6 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict
 from pathlib import Path
 
+from agent_tools import tokens
 from agent_tools.ctx import (
     FENCE,
     HEADING,
@@ -67,7 +68,7 @@ def describe(source: Source, summary: str, url: str | None) -> dict:
         "uri": source.uri,
         "url": url,
         "tokens": source.tokens,
-        "summarised_tokens": min(len(source.text), MAX_SUMMARISED_CHARS) // 4,
+        "summarised_tokens": tokens.estimate(source.text[:MAX_SUMMARISED_CHARS]),
         "summary": summary,
         "headings": headings(source.text, url),
     }

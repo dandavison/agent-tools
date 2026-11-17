@@ -15,6 +15,8 @@ from dataclasses import dataclass
 from glob import glob, translate
 from pathlib import Path
 
+from agent_tools import tokens
+
 HEADING = re.compile(r"^#{1,6}\s")
 FENCE = re.compile(r"^\s*(```|~~~)")
 ISSUE = re.compile(
@@ -44,7 +46,7 @@ class Source:
 
     @property
     def tokens(self) -> int:
-        return len(self.text) // 4
+        return tokens.estimate(self.text)
 
 
 @dataclass
@@ -302,7 +304,7 @@ def format_manifest(sources: list[Source], budget: int | None) -> str:
     limit = f" / {budget}" if budget is not None else ""
     return (
         "| source | included | tokens |\n|-|-|-|\n"
-        f"{rows}\nTotal: {total}{limit} tokens (estimated as characters / 4).\n"
+        f"{rows}\nTotal: {total}{limit} tokens ({tokens.METHOD}).\n"
     )
 
 
