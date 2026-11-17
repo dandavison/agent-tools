@@ -223,6 +223,8 @@ Commands:
     notion:URL | NOTION_URL                        notion-fetch
     meeting:QUERY                                  tracecli transcript
     path:GLOB                                      matching files
+    git:REPO@REV:GLOB                              matching files at a revision,
+                                                   read from the repo, not its checkout
     
     agent ctx --purpose "implement batch cancel" --budget 80000 issue:212 \
         session:claude:7e90a7c6 | agent with-input

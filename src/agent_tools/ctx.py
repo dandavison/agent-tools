@@ -9,9 +9,10 @@ import json
 import re
 import subprocess
 import tomllib
+from collections.abc import Iterable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
-from glob import glob
+from glob import glob, translate
 from pathlib import Path
 
 HEADING = re.compile(r"^#{1,6}\s")
@@ -22,6 +23,7 @@ ISSUE = re.compile(
 )
 LOG_REPO = "temporalio/dandavison-log"
 NOTION = re.compile(r"https://(?:[^/]+\.)?notion\.(?:so|com)/")
+GIT = re.compile(r"(?P<repo>[^@]+)@(?P<rev>[^:]+):(?P<pattern>.+)$")
 SESSION_OPTIONS = {"--whole", "--tools"}
 
 
@@ -172,6 +174,8 @@ def resolve(uri: str, base: Path) -> str:
             return run(uri, ["tracecli", "transcript", ref])
         case "path":
             return read_files(uri, ref, base)
+        case "git":
+            return read_git_files(uri, ref, base)
         case _:
             raise SourceError(f"{uri}: unknown source")
 
@@ -246,7 +250,38 @@ def read_files(uri: str, pattern: str, base: Path) -> str:
     paths = sorted(glob(pattern, root_dir=base, recursive=True))
     if not paths:
         raise SourceError(f"{uri}: no files match")
-    return "".join(f"# {p}\n\n{demote((base / p).read_text(), 1)}\n" for p in paths)
+    return format_files((p, (base / p).read_text()) for p in paths)
+
+
+def read_git_files(uri: str, ref: str, base: Path) -> str:
+    """Files matching a glob at a revision, read from the repo's object store, so neither
+    its working tree nor its checked-out branch matters. The revision is resolved to a
+    commit, which the text states."""
+    match = GIT.match(ref)
+    if not match:
+        raise SourceError(f"{uri}: expected git:REPO@REV:GLOB")
+    git = ["git", "-C", str(base / Path(match["repo"]).expanduser())]
+    commit = run(
+        uri,
+        [
+            *git,
+            "rev-parse",
+            "--verify",
+            "--end-of-options",
+            f"{match['rev']}^{{commit}}",
+        ],
+    ).strip()
+    names = run(uri, [*git, "ls-tree", "-r", "-z", "--name-only", commit]).split("\0")
+    matches = re.compile(translate(match["pattern"], recursive=True)).match
+    paths = sorted(name for name in names if name and matches(name))
+    if not paths:
+        raise SourceError(f"{uri}: no files match at {commit}")
+    files = ((p, run(uri, [*git, "cat-file", "blob", f"{commit}:{p}"])) for p in paths)
+    return f"Commit: {commit}\n\n{format_files(files)}"
+
+
+def format_files(files: Iterable[tuple[str, str]]) -> str:
+    return "".join(f"# {path}\n\n{demote(text, 1)}\n" for path, text in files)
 
 
 def format_exclusions(exclusions: tuple[Exclusion, ...]) -> str:
