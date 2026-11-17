@@ -764,10 +764,29 @@ def skills_preview() -> None:
 
 
 def _resolve(conn: sqlite3.Connection, id: str) -> dict:
+    """On a miss, sync if a transcript on disk matches the id, and look again.
+
+    The id to hand this is often the one Claude prints as it exits, for a
+    session no sync has seen yet.
+    """
     session = query.get(conn, id)
+    if session is None and (agents := _on_disk(id)):
+        index.sync(conn, agents)
+        session = query.get(conn, id)
     if session is None:
         raise click.UsageError(_unresolved(conn, id))
     return session
+
+
+def _on_disk(id: str) -> list[str]:
+    """The agents with a transcript whose native id starts with this id's."""
+    agent, _, native_id = id.rpartition(":")
+    return [
+        name
+        for name, source in index.SOURCES.items()
+        if agent in ("", name)
+        and any(found.path.stem.startswith(native_id) for found in source.discover())
+    ]
 
 
 def _unresolved(conn: sqlite3.Connection, id: str) -> str:
