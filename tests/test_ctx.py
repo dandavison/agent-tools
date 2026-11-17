@@ -309,6 +309,18 @@ def test_over_budget_fails_with_manifest_and_no_output(home: Path) -> None:
     assert "/ 5" in result.stderr
 
 
+def test_tokens_are_estimated_as_characters_over_2_6(home: Path) -> None:
+    """The source is 2609 characters: the file's 2600 under its path heading."""
+    (home / "a.md").write_text("x" * 2600)
+    result = ctx(home, "--budget", "1003", "path:a.md")
+    assert result.returncode == 0, result.stderr
+    assert "| path:a.md | raw | 1003 |\n" in result.stdout
+    assert "Total: 1003 / 1003 tokens (estimated as characters / 2.6).\n" in (
+        result.stdout
+    )
+    assert ctx(home, "--budget", "1002", "path:a.md").returncode != 0
+
+
 def test_unknown_scheme_is_rejected(home: Path) -> None:
     result = ctx(home, "nope:1")
     assert result.returncode != 0

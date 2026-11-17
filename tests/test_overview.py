@@ -73,6 +73,12 @@ def page_data(home: Path) -> dict:
     return json.loads(match[1])
 
 
+def test_page_says_tokens_are_estimated_as_characters_over_2_6(home: Path) -> None:
+    assert overview(home).returncode == 0
+    page = Path((home / "bin" / "open.argv").read_text().strip())
+    assert "Tokens are estimated as characters / 2.6." in page.read_text()
+
+
 def test_opens_a_page_with_recipe_and_sources(home: Path) -> None:
     result = overview(home)
     assert result.returncode == 0, result.stderr
