@@ -10,8 +10,6 @@ from pathlib import Path
 
 import pytest
 
-pytestmark = pytest.mark.usefixtures("no_anthropic_credentials")
-
 REPO = Path(__file__).parent.parent
 AGENT = Path(sys.executable).parent / "agent"
 
