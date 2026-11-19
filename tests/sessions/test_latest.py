@@ -1,0 +1,141 @@
+"""The sessions most recently active in each account, read from the transcripts on every request.
+
+The index is not consulted for what is shown: a sync takes seconds, and the
+session being looked at is usually one still being written to.
+"""
+
+import os
+from pathlib import Path
+
+import orjson
+import pytest
+from conftest import assistant, text_block, tool_use, user
+
+from agent_sessions import cli, db, index, web, wormhole
+from agent_sessions.models import Running
+from agent_sessions.sources.claude import ClaudeSource, encode
+
+
+def native(n: int) -> str:
+    return f"{n:08d}-0000-0000-0000-000000000000"
+
+
+def write(root: Path, cwd: Path, n: int, said: str, answer: str, mtime: int) -> Path:
+    """A transcript of one exchange, last modified at `mtime`."""
+    path = root / encode(str(cwd)) / f"{native(n)}.jsonl"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    records = [
+        user("u1", None, said, sessionId=native(n), cwd=str(cwd)),
+        assistant("a1", "u1", [tool_use("Bash")], sessionId=native(n), cwd=str(cwd)),
+        assistant(
+            "a2", "a1", [text_block(answer)], request_id="req_2", sessionId=native(n), cwd=str(cwd)
+        ),
+    ]
+    path.write_bytes(b"\n".join(orjson.dumps(r) for r in records))
+    os.utime(path, (mtime, mtime))
+    return path
+
+
+@pytest.fixture
+def accounts(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Path]:
+    """Seven work sessions and one personal one, none of them indexed."""
+    cwd = tmp_path / "src" / "wormhole"
+    cwd.mkdir(parents=True)
+    work, personal = tmp_path / "work" / "projects", tmp_path / "personal" / "projects"
+    for n in range(7):
+        write(work, cwd, n, f"work question {n}", f"work answer {n}", 1_785_000_000 + n)
+    write(personal, cwd, 100, "personal question", "personal answer", 1_785_000_050)
+
+    monkeypatch.setitem(index.SOURCES, "claude", ClaudeSource(work, "claude"))
+    monkeypatch.setitem(index.SOURCES, "claude-personal", ClaudeSource(personal, "claude-personal"))
+    for source in index.SOURCES.values():
+        monkeypatch.setattr(source, "live", dict)
+    monkeypatch.setattr(
+        wormhole, "worktrees", lambda: [wormhole.Worktree("wormhole", str(cwd), repo="wormhole")]
+    )
+    monkeypatch.setattr(db, "DB_PATH", tmp_path / "index.db")
+    return {"work": work, "personal": personal, "cwd": cwd}
+
+
+def test_the_page_shows_the_five_most_recently_active_work_sessions_newest_first(
+    accounts: dict[str, Path],
+) -> None:
+    body = web.handle("/latest").body
+    shown = [n for n in range(7) if f"claude:{native(n)}" in body]
+    assert shown == [2, 3, 4, 5, 6]
+    assert body.index("work question 6") < body.index("work question 2")
+    assert "personal question" not in body
+
+
+def test_the_personal_tab_shows_personal_sessions(accounts: dict[str, Path]) -> None:
+    body = web.handle("/latest", "account=personal").body
+    assert "personal question" in body
+    assert "work question" not in body
+
+
+def test_the_page_offers_both_tabs(accounts: dict[str, Path]) -> None:
+    body = web.handle("/latest").body
+    assert "/latest?account=work" in body
+    assert "/latest?account=personal" in body
+
+
+def test_each_session_has_a_terminal_link(accounts: dict[str, Path]) -> None:
+    body = web.handle("/latest").body
+    assert f"/resume/claude:{native(6)}" in body
+
+
+def test_each_session_shows_the_end_of_its_transcript(accounts: dict[str, Path]) -> None:
+    body = web.handle("/latest").body
+    assert "work answer 6" in body
+    assert "Bash" in body
+
+
+def test_a_refresh_shows_what_was_written_since_the_last_request(
+    accounts: dict[str, Path],
+) -> None:
+    web.handle("/latest")
+    write(accounts["work"], accounts["cwd"], 6, "work question 6", "a newer answer", 1_785_000_100)
+    assert "a newer answer" in web.handle("/latest").body
+
+
+def test_a_running_session_says_so(
+    accounts: dict[str, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        index.SOURCES["claude"], "live", lambda: {native(6): Running(pid=42, status="busy")}
+    )
+    assert "busy" in web.handle("/latest").body
+
+
+def test_an_unknown_account_is_a_404(accounts: dict[str, Path]) -> None:
+    assert web.handle("/latest", "account=nobody").status == 404
+
+
+def test_a_session_not_yet_indexed_can_be_resumed_from_the_page(
+    accounts: dict[str, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[dict] = []
+    monkeypatch.setattr(wormhole, "run", lambda **kw: calls.append(kw))
+    response = web.handle(f"/resume/claude:{native(6)}")
+    assert response.status == 303
+    assert calls[0]["command"].endswith(f"claude -r {native(6)}")
+
+
+def test_the_command_lists_the_latest_sessions_of_every_account(
+    accounts: dict[str, Path], capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert cli.run(["latest", "--json"]) == 0
+    shown = [r["id"] for r in orjson.loads(capsys.readouterr().out)]
+    assert shown == [f"claude-personal:{native(100)}"] + [
+        f"claude:{native(n)}" for n in (6, 5, 4, 3)
+    ]
+
+
+def test_the_command_can_be_limited_to_one_account(
+    accounts: dict[str, Path], capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert cli.run(["latest", "--account", "personal", "--json"]) == 0
+    rows = orjson.loads(capsys.readouterr().out)
+    assert [r["id"] for r in rows] == [f"claude-personal:{native(100)}"]
+    assert rows[0]["last"] == "personal answer"
+    assert rows[0]["project"] == "wormhole"
