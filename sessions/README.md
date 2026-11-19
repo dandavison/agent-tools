@@ -29,7 +29,7 @@ set).
     agent sessions rename claude:7e90a7c6 doing                   # set a title
     agent sessions forget 7e90a7c6                                  # remove from index
     agent sessions issue claude:7e90a7c6 / attend                    # GitHub control channel, below
-    agent sessions serve [--lan]                                      # web UI
+    agent sessions serve [--lan] [--reload]                             # web UI
     agent sessions agent [--with pi|qwen] [prompt]                      # start an agent with this skill loaded
     agent sessions skills add                                            # install the skill
 

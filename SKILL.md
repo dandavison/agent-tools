@@ -470,6 +470,7 @@ Serve the index in a browser, where a link is enough to resume.
 - `--attend` — Answer the control channel too.
 - `--verbose` — Say something on every poll, not just events.
 - `--open` — Open a browser at it.
+- `--reload` — Restart when the source changes.
 
 ### `agent sessions show ID`
 

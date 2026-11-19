@@ -26,6 +26,7 @@ from agent_sessions import (
     log,
     models,
     query,
+    reload,
     render,
     skill,
     topology,
@@ -668,8 +669,15 @@ def attend_channel(
 @click.option("--attend", "attending_too", is_flag=True, help="Answer the control channel too.")
 @click.option("--verbose", is_flag=True, help="Say something on every poll, not just events.")
 @click.option("--open/--no-open", "open_browser", default=True, help="Open a browser at it.")
+@click.option("--reload", "reloading", is_flag=True, help="Restart when the source changes.")
 def serve(
-    port: int, host: str, lan: bool, attending_too: bool, verbose: bool, open_browser: bool
+    port: int,
+    host: str,
+    lan: bool,
+    attending_too: bool,
+    verbose: bool,
+    open_browser: bool,
+    reloading: bool,
 ) -> None:
     """Serve the index in a browser, where a link is enough to resume.
 
@@ -685,7 +693,13 @@ def serve(
     `--attend` answers the control channel alongside, so leaving this running
     is the whole of the setup. Serving is reading and attending runs an agent,
     which is why one does not imply the other.
+
+    `--reload` restarts it whenever a file in the package changes, for working
+    on it. It cannot be combined with `--attend`: a restart would kill a turn
+    the control channel is running.
     """
+    if reloading and attending_too:
+        raise click.UsageError("--reload cannot be combined with --attend.")
     if lan:
         host = web.EVERY_INTERFACE
     local = f"http://{web.HOST}:{port}/"
@@ -699,6 +713,8 @@ def serve(
         return
     if open_browser:
         webbrowser.open(local)
+    if reloading:
+        reload.start()
     with suppress(KeyboardInterrupt), server:
         server.serve_forever()
 
