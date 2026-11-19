@@ -113,8 +113,7 @@ sessions and finds, reads and resumes them.
   `search` matches what was said, not what was run.
 - Context size is the peak the session reached, not a sum of its turns.
 - `-p` takes several project globs, space-separated.
-- The index is a cache over transcript files, refreshed by `agent sessions sync`. Do not sync
-  unprompted: it is the user's call, and results are usually fine without it.
+- The index is a cache over transcript files, refreshed by `agent sessions sync`.
 - `agent sessions serve` serves the index in a browser. `/genealogy/<id>` shows a lineage of
   forked sessions as a tree, each with the context it started from; the list page links to the
   genealogy of everything a search finds. Point the user at these pages rather than

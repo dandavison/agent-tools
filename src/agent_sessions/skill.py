@@ -53,8 +53,6 @@ and any unambiguous prefix will do — `agent sessions show 7daeb` is enough.
   said, not what was run. Use `agent sessions cat <id> --tools` to see commands.
 - Context size is the peak the session reached, not a sum of its turns.
 - The index is a cache over transcript files, refreshed by `agent sessions sync`.
-  Do not sync unprompted: it is the user's call, and results are usually fine
-  without it.
 
 ## Commands
 """
