@@ -5,7 +5,9 @@ session being looked at is usually one still being written to.
 """
 
 import os
+from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 import orjson
 import pytest
@@ -20,20 +22,23 @@ def native(n: int) -> str:
     return f"{n:08d}-0000-0000-0000-000000000000"
 
 
-def write(root: Path, cwd: Path, n: int, said: str, answer: str, mtime: int) -> Path:
-    """A transcript of one exchange, last modified at `mtime`."""
+def write(root: Path, cwd: Path, n: int, said: str, answer: str, at: int) -> Path:
+    """A transcript of one exchange whose messages are stamped `at`, last modified then too."""
     path = root / encode(str(cwd)) / f"{native(n)}.jsonl"
     path.parent.mkdir(parents=True, exist_ok=True)
+    kw: dict[str, Any] = {"sessionId": native(n), "cwd": str(cwd), "timestamp": stamp(at)}
     records = [
-        user("u1", None, said, sessionId=native(n), cwd=str(cwd)),
-        assistant("a1", "u1", [tool_use("Bash")], sessionId=native(n), cwd=str(cwd)),
-        assistant(
-            "a2", "a1", [text_block(answer)], request_id="req_2", sessionId=native(n), cwd=str(cwd)
-        ),
+        user("u1", None, said, **kw),
+        assistant("a1", "u1", [tool_use("Bash")], **kw),
+        assistant("a2", "a1", [text_block(answer)], request_id="req_2", **kw),
     ]
     path.write_bytes(b"\n".join(orjson.dumps(r) for r in records))
-    os.utime(path, (mtime, mtime))
+    os.utime(path, (at, at))
     return path
+
+
+def stamp(at: int) -> str:
+    return datetime.fromtimestamp(at, UTC).isoformat().replace("+00:00", "Z")
 
 
 @pytest.fixture
@@ -65,6 +70,29 @@ def test_the_page_shows_the_five_most_recently_active_work_sessions_newest_first
     assert shown == [2, 3, 4, 5, 6]
     assert body.index("work question 6") < body.index("work question 2")
     assert "personal question" not in body
+
+
+def test_recency_is_when_the_last_message_was_sent_not_when_the_file_was_last_written(
+    accounts: dict[str, Path],
+) -> None:
+    """Claude appends records with no timestamp, such as the title, to sessions long finished."""
+    path = accounts["work"] / encode(str(accounts["cwd"])) / f"{native(0)}.jsonl"
+    with path.open("ab") as f:
+        f.write(b"\n" + orjson.dumps({"type": "mode", "mode": "x", "sessionId": native(0)}))
+    os.utime(path, (1_785_000_100, 1_785_000_100))
+    body = web.handle("/latest").body
+    assert f"claude:{native(0)}" not in body
+
+
+def test_each_session_starts_folded_with_its_metadata_in_view(
+    accounts: dict[str, Path],
+) -> None:
+    body = web.handle("/latest").body
+    card = body.split("<li class=card>")[1]
+    folded = card.index("<details class=tail>")
+    assert card.index(f"/resume/claude:{native(6)}") < folded
+    assert card.index("wormhole") < folded
+    assert card.index("work answer 6") > folded
 
 
 def test_the_personal_tab_shows_personal_sessions(accounts: dict[str, Path]) -> None:
