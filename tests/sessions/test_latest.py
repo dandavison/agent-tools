@@ -167,3 +167,67 @@ def test_the_command_can_be_limited_to_one_account(
     assert [r["id"] for r in rows] == [f"claude-personal:{native(100)}"]
     assert rows[0]["last"] == "personal answer"
     assert rows[0]["project"] == "wormhole"
+
+
+def test_a_running_session_offers_close_and_not_transfer(
+    accounts: dict[str, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        index.SOURCES["claude"], "live", lambda: {native(6): Running(pid=42, status="idle")}
+    )
+    card = web.handle("/latest").body.split("<li class=card>")[1]
+    assert f"action='/close/claude:{native(6)}'" in card
+    assert "/transfer/" not in card
+
+
+def test_a_session_not_running_offers_transfer_to_the_other_account(
+    accounts: dict[str, Path],
+) -> None:
+    card = web.handle("/latest").body.split("<li class=card>")[1]
+    assert f"action='/transfer/claude:{native(6)}'" in card
+    assert "personal" in card
+    assert "/close/" not in card
+
+
+def test_closing_and_transferring_are_posts_not_links(accounts: dict[str, Path]) -> None:
+    assert web.handle(f"/close/claude:{native(6)}").status == 405
+    assert web.handle(f"/transfer/claude:{native(6)}").status == 405
+
+
+def test_the_close_button_closes_and_says_so(
+    accounts: dict[str, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    closed: list[str] = []
+    monkeypatch.setattr(web.operations, "close", lambda conn, id: closed.append(id) or "Closed.")
+    response = web.handle(f"/close/claude:{native(6)}", method="POST")
+    assert closed == [f"claude:{native(6)}"]
+    assert response.status == 303
+    assert response.location.startswith("/latest?account=work&")
+
+
+def test_a_refused_transfer_is_reported_on_the_page(
+    accounts: dict[str, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def refuse(conn: object, id: str) -> str:
+        raise web.operations.Refused("Nothing has been changed.")
+
+    monkeypatch.setattr(web.operations, "transfer", refuse)
+    response = web.handle(f"/transfer/claude:{native(6)}", method="POST")
+    assert response.status == 303
+    assert "Nothing+has+been+changed" in response.location
+    assert (
+        "Nothing has been changed" in web.handle("/latest", response.location.split("?", 1)[1]).body
+    )
+
+
+def test_the_commands_report_a_refusal_as_an_error(
+    accounts: dict[str, Path], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def refuse(conn: object, id: str) -> str:
+        raise web.operations.Refused("Nothing has been changed.")
+
+    monkeypatch.setattr(web.operations, "transfer", refuse)
+    monkeypatch.setattr(web.operations, "close", refuse)
+    assert cli.run(["transfer", f"claude:{native(6)}"]) == cli.EXIT_USAGE
+    assert cli.run(["close", f"claude:{native(6)}"]) == cli.EXIT_USAGE
+    assert "Nothing has been changed" in capsys.readouterr().err
