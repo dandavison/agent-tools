@@ -28,6 +28,8 @@ set).
     agent sessions resume claude:7e90a7c6 --remote               # resume via remote control (phone)
     agent sessions rename claude:7e90a7c6 doing                   # set a title
     agent sessions forget 7e90a7c6                                  # remove from index
+    agent sessions close claude:7e90a7c6                             # quit it, as C-d C-d would
+    agent sessions transfer claude:7e90a7c6                          # move it to the other account
     agent sessions issue claude:7e90a7c6 / attend                    # GitHub control channel, below
     agent sessions serve [--lan] [--reload]                             # web UI
     agent sessions agent [--with pi|qwen] [prompt]                      # start an agent with this skill loaded
@@ -40,7 +42,15 @@ Output: table (terminal), TSV (coding agent), or `--json`.
 `agent sessions serve` — browser view of the index, resume by click.
 `/latest` shows the five sessions most recently active in the work or
 personal account, each with the end of its transcript. It reads the
-transcripts rather than the index, so reloading the page updates it.
+transcripts rather than the index, so reloading the page updates it. Each
+session has a button to close it if it is running, or to transfer it to the
+other account if it is not.
+
+`close` and `transfer` either complete or change nothing, and say which.
+`close` only acts on an idle session with nothing typed into its input, in
+the tmux pane Claude recorded for it. `transfer` moves the transcript, the
+files beside it, `session-env/<id>/` and its `history.jsonl` lines; it refuses
+if anything else in the config dir mentions the session.
 `http://localhost:7118/resume/claude:7e90a7c6` resumes directly. `--lan`:
 serve on LAN, print a QR code for phone access. `?remote=1` on a resume link:
 hand off to Claude Code remote control.

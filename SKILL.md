@@ -377,6 +377,10 @@ $ agent sessions cat claude:7e90a7c6@9f3c1d20        # only the turn around a po
 $ agent sessions cat claude:7e90a7c6@9f3c1d20 --upto # everything up to that turn's end
 ```
 
+### `agent sessions close ID`
+
+Quit a running session, as pressing C-d twice in its tmux pane would.
+
 ### `agent sessions forget ID`
 
 Take a session out of the index, and its transcript out of the agent's reach.
@@ -491,6 +495,10 @@ Report index health: session counts, and whether a sync is due.
 Bring the index into line with the transcript files. Safe to re-run.
 
 - `--agent` — Only read this agent's transcripts. Repeatable. Defaults to all.
+
+### `agent sessions transfer ID`
+
+Move a session that is not running to the other Claude account (work <-> personal).
 
 ### `agent sessions tree ID`
 

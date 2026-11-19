@@ -25,6 +25,7 @@ from agent_sessions import (
     limits,
     log,
     models,
+    operations,
     query,
     reload,
     render,
@@ -537,6 +538,36 @@ def resume(id: str, fork: bool, remote: bool, fmt: str | None, as_json: bool, qu
         out.hint(f"Carry it on at {resumed.remote_home}, or in the Claude app.")
     if resumed.at:
         out.hint(f"{resumed.resumed_as} is new; run `agent sessions sync` to index it.")
+
+
+@main.command(name="close")
+@click.argument("id")
+def close_session(id: str) -> None:
+    """Quit a running session, as pressing C-d twice in its tmux pane would.
+
+    Only an idle interactive session with nothing typed into its input is
+    closed. Otherwise this fails, saying what if anything was done.
+    """
+    conn = db.connect()
+    try:
+        print(operations.close(conn, id))
+    except operations.Refused as e:
+        raise click.UsageError(str(e)) from e
+
+
+@main.command()
+@click.argument("id")
+def transfer(id: str) -> None:
+    """Move a session that is not running to the other Claude account (work <-> personal).
+
+    The transcript, the files beside it, and its prompt history move together,
+    or nothing moves. A copy is kept under ~/.agent-sessions/transferred.
+    """
+    conn = db.connect()
+    try:
+        print(operations.transfer(conn, id))
+    except operations.Refused as e:
+        raise click.UsageError(str(e)) from e
 
 
 @main.command()

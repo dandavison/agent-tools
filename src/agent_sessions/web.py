@@ -13,6 +13,7 @@ without one.
 import html
 import socket
 import sqlite3
+from collections.abc import Callable
 from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -39,6 +40,7 @@ from agent_sessions import (
     log,
     models,
     network,
+    operations,
     query,
     resume,
 )
@@ -60,14 +62,27 @@ class Response:
     location: str = ""
 
 
-def handle(path: str, query_string: str = "") -> Response:
-    """Route one request. The only entry point; the server below is plumbing."""
+def handle(path: str, query_string: str = "", method: str = "GET") -> Response:
+    """Route one request. The only entry point; the server below is plumbing.
+
+    Resuming is a GET, so that a link does it. Closing and transferring are
+    POSTs from a button: they change what is on disk, and a link can be
+    followed by something other than a person, such as a browser prefetching it.
+    """
     # A repeated parameter is a list, which is how a form carries each source chosen.
     params = {k: " ".join(v) for k, v in parse_qs(query_string).items()}
     conn = db.connect()
     try:
         if path == "/":
             return _sessions(conn, params)
+        for prefix, operation in (
+            ("/close/", operations.close),
+            ("/transfer/", operations.transfer),
+        ):
+            if id := _tail(path, prefix):
+                if method != "POST":
+                    return _error(405, f"{prefix.strip('/')} is a POST.")
+                return _operate(conn, id, operation)
         if path == "/latest":
             return _latest(params)
         if path == "/sync":
@@ -529,9 +544,25 @@ def _latest(params: dict[str, str]) -> Response:
     return _page(
         f"latest · {account}",
         _controls({}, "recent", {}),
+        _flash(params),
+        _banner(params["err"]) if params.get("err") else "",
         f"<nav class=tabs>{tabs}</nav>",
         f"<ol class=latest>{cards}</ol>",
     )
+
+
+def _operate(
+    conn: sqlite3.Connection, id: str, operation: Callable[[sqlite3.Connection, str], str]
+) -> Response:
+    """Do it, and go back to the account it was in, saying what happened."""
+    try:
+        said = {"msg": operation(conn, id)}
+    except operations.Refused as e:
+        said = {"err": str(e)}
+    except StopIteration:
+        return _error(404, f"No account holds {id!r}.")
+    account = operations.account_of(id) if ":" in id else "work"
+    return _redirect(f"/latest?{urlencode({'account': account} | said)}")
 
 
 def _latest_card(found: latest.Latest) -> str:
@@ -549,12 +580,29 @@ def _latest_card(found: latest.Latest) -> str:
     if found.running:
         facts.append(f"<span class=live>● {_h(found.running)}</span>")
     tail = "".join(_tail_block(b) for b in found.tail)
+    sid = quote(s["id"], safe=":")
+    operation = (
+        _button(f"/close/{sid}", "close", "quit this session with C-d C-d")
+        if found.running
+        else _button(
+            f"/transfer/{sid}",
+            f"→ {operations.other_account(s['id'])}",
+            "move this session to the other account",
+        )
+    )
     return (
         f"<li class=card><h3><a href='{_link(s['id'])}'>{_h(s['title'] or s['id'])}</a>"
-        f"<a class=resume href='{_resume_link(s['id'])}'>terminal</a></h3>"
+        f"<a class=resume href='{_resume_link(s['id'])}'>terminal</a>{operation}</h3>"
         f"<div class=meta>{' · '.join(f for f in facts if f)}</div>"
         f"<details class=tail><summary>last {len(found.tail)} entries</summary>"
         f"<div class=entries>{tail}</div></details>"
+    )
+
+
+def _button(action: str, label: str, title: str) -> str:
+    return (
+        f"<form class=operation method=post action='{_h(action)}'>"
+        f"<button title='{_h(title)}'>{_h(label)}</button></form>"
     )
 
 
@@ -1139,6 +1187,8 @@ h2 .toggle.on { color: var(--accent);
 .card h3 { font-size: 15px; margin: 0 0 2px }
 .card .live { margin-left: 0 }
 .card h3 .resume { font-weight: normal }
+.operation { display: inline; margin-left: 10px }
+.operation button { font-size: 12px; padding: 1px 8px; color: var(--accent) }
 .tail { margin-top: 6px }
 .tail summary { color: var(--dim); cursor: pointer; font-size: 12px; width: fit-content }
 .tail summary:hover { color: var(--accent) }
@@ -1200,8 +1250,11 @@ class _Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
     def do_GET(self) -> None:  # noqa: N802 — the name is http.server's
+        self._respond("GET")
+
+    def _respond(self, method: str) -> None:
         url = urlsplit(self.path)
-        response = handle(url.path, url.query)
+        response = handle(url.path, url.query, method)
         payload = response.body.encode()
         self.send_response(response.status)
         if response.location:
@@ -1210,6 +1263,11 @@ class _Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(payload)))
         self.end_headers()
         self.wfile.write(payload)
+
+    def do_POST(self) -> None:  # noqa: N802 — the name is http.server's
+        # The buttons send no fields; whatever body came is read so the connection stays usable.
+        self.rfile.read(int(self.headers.get("Content-Length") or 0))
+        self._respond("POST")
 
     def log_message(self, format: str, *args: object) -> None:  # http.server names it
         log.say(f"{self.command} {self.path}")
