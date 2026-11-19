@@ -18,6 +18,7 @@ set).
     agent sessions sync                                 # update the index
     agent sessions search "worktree relocation"         # search session content
     agent sessions ls -p wormhole --since 2w             # list sessions, filtered
+    agent sessions latest --account personal             # most recently active, read live
     agent sessions show claude:7e90a7c6 --turns           # turns, with context size
     agent sessions tree claude:7e90a7c6                    # branch/compaction/fork topology
     agent sessions cat claude:7e90a7c6 --tools              # full transcript incl. tool calls
@@ -37,6 +38,9 @@ Output: table (terminal), TSV (coding agent), or `--json`.
 ## Web UI
 
 `agent sessions serve` — browser view of the index, resume by click.
+`/latest` shows the five sessions most recently active in the work or
+personal account, each with the end of its transcript. It reads the
+transcripts rather than the index, so reloading the page updates it.
 `http://localhost:7118/resume/claude:7e90a7c6` resumes directly. `--lan`:
 serve on LAN, print a QR code for phone access. `?remote=1` on a resume link:
 hand off to Claude Code remote control.

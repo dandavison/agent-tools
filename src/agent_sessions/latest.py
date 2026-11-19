@@ -1,0 +1,94 @@
+"""The sessions most recently active, read from the transcripts rather than the index.
+
+A sync takes seconds, and the session wanted here is usually one still being
+written to, so the index would be behind on exactly the sessions this is for.
+Reading a handful of transcripts on each request is cheap; the cost is that
+each one is parsed whole, so a very long session makes the request slower.
+"""
+
+import sqlite3
+from dataclasses import asdict, dataclass
+
+from agent_sessions import index, query, wormhole
+from agent_sessions.models import Block, Ran, Said
+
+# Which agent-sessions source each account is.
+ACCOUNTS = {"work": "claude", "personal": "claude-personal"}
+SHOWN = 5
+# How many blocks from the end of each transcript are shown.
+TAIL = 6
+
+
+@dataclass(frozen=True, slots=True)
+class Latest:
+    session: dict
+    mtime: int
+    running: str
+    tail: list[Block]
+
+    @property
+    def last(self) -> str:
+        """The most recent prose in the transcript, from either side."""
+        return next((b.text for b in reversed(self.tail) if isinstance(b, Said)), "")
+
+
+def latest(agents: list[str], n: int = SHOWN) -> list[Latest]:
+    """The `n` transcripts of these agents most recently written to, newest first."""
+    found = sorted(
+        ((index.SOURCES[a], d) for a in agents for d in index.SOURCES[a].discover()),
+        key=lambda pair: pair[1].mtime,
+        reverse=True,
+    )
+    attributor = wormhole.Attributor(wormhole.worktrees())
+    running = {a: index.SOURCES[a].live() for a in agents}
+    out: list[Latest] = []
+    for source, discovered in found:
+        if len(out) == n:
+            break
+        delta = source.ingest(discovered.path)
+        if delta is None:
+            continue
+        session = delta.session
+        session.project = attributor.project_for(session.cwd)
+        live = running[source.name].get(session.native_id)
+        out.append(
+            Latest(
+                session=asdict(session),
+                mtime=discovered.mtime,
+                running=live.status if live else "",
+                tail=source.blocks(discovered.path, tip=True)[-TAIL:],
+            )
+        )
+    return out
+
+
+def find(conn: sqlite3.Connection, id: str) -> dict | None:
+    """A session from the index, syncing first if only its transcript knows it.
+
+    The sessions this module shows are often ones no sync has seen yet, and so
+    is the id Claude prints as it exits.
+    """
+    session = query.get(conn, id)
+    if session is None and (agents := on_disk(id)):
+        index.sync(conn, agents)
+        session = query.get(conn, id)
+    return session
+
+
+def on_disk(id: str) -> list[str]:
+    """The agents with a transcript whose native id starts with this id's."""
+    agent, _, native_id = id.rpartition(":")
+    return [
+        name
+        for name, source in index.SOURCES.items()
+        if agent in ("", name)
+        and any(found.path.stem.startswith(native_id) for found in source.discover())
+    ]
+
+
+def doing(block: Ran) -> str:
+    """A tool call in one line: the tool, and the argument that says what it was for."""
+    for key in ("description", "command", "file_path", "pattern", "url", "query", "prompt"):
+        if isinstance(value := block.input.get(key), str) and value:
+            return f"{block.tool}: {' '.join(value.split())[:160]}"
+    return block.tool

@@ -22,6 +22,7 @@ from agent_sessions import (
     db,
     display,
     index,
+    latest,
     limits,
     log,
     models,
@@ -99,6 +100,7 @@ Examples
   $ agent sessions sync
   $ agent sessions search "worktree relocation" -p wormhole
   $ agent sessions ls -p temporal --since 2w
+  $ agent sessions latest --account personal
   $ agent sessions show claude:7e90a7c6 --turns
   $ agent sessions tree claude:7e90a7c6
   $ agent sessions cat claude:7e90a7c6 --tools
@@ -304,6 +306,42 @@ def list_sessions(
     _report(out, [display.row(f) for f in found])
     if found:
         _next(out, found[0]["id"], "show {id} --turns", "cat --tools", "tree", "resume")
+
+
+@main.command(name="latest")
+@click.option(
+    "--account",
+    type=click.Choice(["all", *latest.ACCOUNTS]),
+    default="all",
+    show_default=True,
+    help="Which Claude account's sessions.",
+)
+@click.option("-n", "--limit", default=latest.SHOWN, show_default=True, help="How many.")
+@format_option
+def latest_sessions(account: str, limit: int, fmt: str | None, as_json: bool, quiet: bool) -> None:
+    """List the sessions most recently active, with the last thing said in each.
+
+    Read from the transcripts, not the index, so a session still running is
+    shown as it is now.
+    """
+    out = renderer(fmt, as_json, quiet)
+    agents = list(latest.ACCOUNTS.values()) if account == "all" else [latest.ACCOUNTS[account]]
+    found = latest.latest(agents, limit)
+    _report(
+        out,
+        [
+            {
+                "id": f.session["id"],
+                "when": display.date(f.mtime, with_time=True),
+                "project": f.session["project"],
+                "running": f.running,
+                "title": f.session["title"],
+                "last": " ".join(f.last.split())[:300],
+            }
+            for f in found
+        ],
+    )
+    _next(out, found[0].session["id"], "cat {id} --last", "show --turns", "resume")
 
 
 @main.command()
@@ -764,29 +802,10 @@ def skills_preview() -> None:
 
 
 def _resolve(conn: sqlite3.Connection, id: str) -> dict:
-    """On a miss, sync if a transcript on disk matches the id, and look again.
-
-    The id to hand this is often the one Claude prints as it exits, for a
-    session no sync has seen yet.
-    """
-    session = query.get(conn, id)
-    if session is None and (agents := _on_disk(id)):
-        index.sync(conn, agents)
-        session = query.get(conn, id)
+    session = latest.find(conn, id)
     if session is None:
         raise click.UsageError(_unresolved(conn, id))
     return session
-
-
-def _on_disk(id: str) -> list[str]:
-    """The agents with a transcript whose native id starts with this id's."""
-    agent, _, native_id = id.rpartition(":")
-    return [
-        name
-        for name, source in index.SOURCES.items()
-        if agent in ("", name)
-        and any(found.path.stem.startswith(native_id) for found in source.discover())
-    ]
 
 
 def _unresolved(conn: sqlite3.Connection, id: str) -> str:

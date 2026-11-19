@@ -35,6 +35,7 @@ from agent_sessions import (
     display,
     genealogy,
     index,
+    latest,
     log,
     models,
     network,
@@ -67,6 +68,8 @@ def handle(path: str, query_string: str = "") -> Response:
     try:
         if path == "/":
             return _sessions(conn, params)
+        if path == "/latest":
+            return _latest(params)
         if path == "/sync":
             return _sync(conn)
         if path == "/favicon.svg":
@@ -266,7 +269,7 @@ def _project(key: str) -> str:
 
 
 def _session(conn: sqlite3.Connection, id: str, params: dict[str, str]) -> Response:
-    session = query.get(conn, id)
+    session = latest.find(conn, id)
     if session is None:
         return _error(404, f"No single session matches {id!r}.")
 
@@ -505,6 +508,59 @@ def _tools_button(id: str, on: bool) -> str:
     )
 
 
+def _latest(params: dict[str, str]) -> Response:
+    """The sessions most recently active in one account, each with the end of its transcript.
+
+    Read from the transcripts on every request, so reloading the page is how it
+    is brought up to date.
+    """
+    account = params.get("account") or "work"
+    if account not in latest.ACCOUNTS:
+        return _error(404, f"No account {account!r}.")
+    try:
+        found = latest.latest([latest.ACCOUNTS[account]])
+    except (WormholeUnavailable, httpx.HTTPError) as e:
+        return _error(502, str(e))
+    tabs = "".join(
+        f"<a class='tab{' on' if name == account else ''}' href='/latest?account={name}'>{name}</a>"
+        for name in latest.ACCOUNTS
+    )
+    cards = "".join(_latest_card(f) for f in found) or "<p class=none>No sessions.</p>"
+    return _page(
+        f"latest · {account}",
+        _controls({}, "recent", {}),
+        f"<nav class=tabs>{tabs}</nav>",
+        f"<ol class=latest>{cards}</ol>",
+    )
+
+
+def _latest_card(found: latest.Latest) -> str:
+    s = found.session
+    running = f" · <span class=live>● {_h(found.running)}</span>" if found.running else ""
+    tail = "".join(_tail_block(b) for b in found.tail)
+    return (
+        f"<li class=card><div class=meta>{_h(display.date(found.mtime, with_time=True))}"
+        f" · {_project(s['project'] or '')}{running}"
+        f"<span class=doing><a class=resume href='{_resume_link(s['id'])}'>terminal</a></span>"
+        f"</div><h3><a href='{_link(s['id'])}'>{_h(s['title'] or s['id'])}</a></h3>"
+        f"<div class=tail>{tail}</div>"
+    )
+
+
+def _tail_block(block: Block) -> str:
+    match block:
+        case Said(role=role, text=text):
+            return (
+                f"<div class='said {_h(role)}'><span class=who>{_h(role)}</span>{_said(text)}</div>"
+            )
+        case Ran():
+            went = " failed" if block.is_error else ""
+            return f"<div class='step{went}'>{_h(latest.doing(block))}</div>"
+        case Boundary():
+            return "<p class=edge>compacted</p>"
+    return ""
+
+
 def _network(conn: sqlite3.Connection, name: str) -> Response:
     if name.endswith(".json"):
         shown = network.load(conn, name.removesuffix(".json"), _running())
@@ -544,7 +600,7 @@ def _genealogy(conn: sqlite3.Connection, id: str) -> Response:
 def _resume(conn: sqlite3.Connection, id: str, remote: bool = False) -> Response:
     """A GET with an effect, deliberately: a link is the whole interface."""
     id, at = query.split_point(id)
-    session = query.get(conn, id)
+    session = latest.find(conn, id)
     if session is None:
         return _error(404, f"No single session matches {id!r}.")
     point = query.node(conn, session["id"], at) if at else None
@@ -645,6 +701,7 @@ def _controls(
         f"<input name=since placeholder=since value='{_h(params.get('since', ''))}' size=6>"
         f"{order}"
         "<button type=submit>find</button>"
+        "<a href=/latest>latest</a>"
         f"{_chosen(params, channels)}"
         "</form>"
     )
@@ -1062,6 +1119,21 @@ h2 .toggle.on { color: var(--accent);
            white-space: pre-wrap; overflow-wrap: anywhere;
            font-family: ui-monospace, SFMono-Regular, Menlo, monospace }
 .ran pre.out.failed { color: var(--warn) }
+.tabs { display: flex; gap: 4px; margin: 14px 0 }
+.tab { padding: 4px 12px; border-radius: 6px; color: var(--dim) }
+.tab.on { color: var(--fg); background: color-mix(in oklab, var(--accent) 16%, transparent) }
+.latest { list-style: none; padding: 0; margin: 0 }
+.card { border-top: 1px solid var(--line); padding: 14px 0 }
+.card .meta { color: var(--dim); font-size: 12px; display: flex; align-items: center; gap: 4px }
+.card h3 { font-size: 15px; margin: 2px 0 8px }
+.card .live { margin-left: 0 }
+.tail { border-left: 2px solid var(--line); padding-left: 10px; font-size: 13px }
+.said { margin: 6px 0 }
+.said .who { color: var(--dim); font-size: 11px; text-transform: uppercase;
+             letter-spacing: .06em; display: block }
+.step { color: var(--dim); font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+.step.failed { color: var(--warn) }
 footer { margin-top: 40px; padding-top: 14px; border-top: 1px solid var(--line);
          color: var(--dim); font-size: 13px }
 

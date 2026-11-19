@@ -394,6 +394,13 @@ Put a session on the control channel, so it can be carried on from anywhere.
 $ agent sessions issue claude:7e90a7c6      # reach it from a phone
 ```
 
+### `agent sessions latest`
+
+List the sessions most recently active, with the last thing said in each.
+
+- `--account` — Which Claude account's sessions.
+- `-n, --limit` — How many.
+
 ### `agent sessions ls`
 
 List sessions, most recent first. No text matching; use `search` for that.
