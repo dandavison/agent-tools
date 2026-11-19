@@ -2,7 +2,6 @@
 
 import sqlite3
 import sys
-import time
 import webbrowser
 from collections.abc import Callable, Iterator
 from contextlib import suppress
@@ -165,7 +164,7 @@ def status(fmt: str | None, as_json: bool, quiet: bool) -> None:
             "db": str(db.DB_PATH),
             "sessions": total,
             **{row["agent"]: row["n"] for row in by_agent},
-            "synced_at": _ago(db.synced_at(conn)),
+            "synced_at": display.ago(db.synced_at(conn)),
             "changed_since": changed,
         }
     )
@@ -332,7 +331,7 @@ def latest_sessions(account: str, limit: int, fmt: str | None, as_json: bool, qu
         [
             {
                 "id": f.session["id"],
-                "when": display.date(f.mtime, with_time=True),
+                "when": display.date(f.active_at, with_time=True),
                 "project": f.session["project"],
                 "running": f.running,
                 "title": f.session["title"],
@@ -856,16 +855,6 @@ def _next(out: Renderer, id: str, ready: str, *others: str) -> None:
     enough to act on.
     """
     out.hint(f"Next: agent sessions {ready.format(id=id)}   (also: {', '.join(others)})")
-
-
-def _ago(when: int | None) -> str:
-    if when is None:
-        return "never"
-    seconds = int(time.time()) - when
-    for size, unit in ((86400, "d"), (3600, "h"), (60, "m")):
-        if seconds >= size:
-            return f"{seconds // size}{unit} ago"
-    return "just now"
 
 
 def run(argv: list[str] | None = None) -> int:

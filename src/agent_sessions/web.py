@@ -535,15 +535,26 @@ def _latest(params: dict[str, str]) -> Response:
 
 
 def _latest_card(found: latest.Latest) -> str:
+    """Folded: what the session is and how to get to it in view, its transcript underneath."""
     s = found.session
-    running = f" · <span class=live>● {_h(found.running)}</span>" if found.running else ""
+    facts = [
+        f"<span title='{_h(display.date(found.active_at, with_time=True))}'>"
+        f"{_h(display.ago(found.active_at))}</span>",
+        _project(s["project"] or ""),
+        _h(s["git_branch"] or ""),
+        _h(s["model"] or ""),
+        _h(display.plural(s["n_user_turns"], "turn")),
+        _h(display.tokens(s["context_tokens"])),
+    ]
+    if found.running:
+        facts.append(f"<span class=live>● {_h(found.running)}</span>")
     tail = "".join(_tail_block(b) for b in found.tail)
     return (
-        f"<li class=card><div class=meta>{_h(display.date(found.mtime, with_time=True))}"
-        f" · {_project(s['project'] or '')}{running}"
-        f"<span class=doing><a class=resume href='{_resume_link(s['id'])}'>terminal</a></span>"
-        f"</div><h3><a href='{_link(s['id'])}'>{_h(s['title'] or s['id'])}</a></h3>"
-        f"<div class=tail>{tail}</div>"
+        f"<li class=card><h3><a href='{_link(s['id'])}'>{_h(s['title'] or s['id'])}</a>"
+        f"<a class=resume href='{_resume_link(s['id'])}'>terminal</a></h3>"
+        f"<div class=meta>{' · '.join(f for f in facts if f)}</div>"
+        f"<details class=tail><summary>last {len(found.tail)} entries</summary>"
+        f"<div class=entries>{tail}</div></details>"
     )
 
 
@@ -1124,10 +1135,15 @@ h2 .toggle.on { color: var(--accent);
 .tab.on { color: var(--fg); background: color-mix(in oklab, var(--accent) 16%, transparent) }
 .latest { list-style: none; padding: 0; margin: 0 }
 .card { border-top: 1px solid var(--line); padding: 14px 0 }
-.card .meta { color: var(--dim); font-size: 12px; display: flex; align-items: center; gap: 4px }
-.card h3 { font-size: 15px; margin: 2px 0 8px }
+.card .meta { color: var(--dim); font-size: 12px }
+.card h3 { font-size: 15px; margin: 0 0 2px }
 .card .live { margin-left: 0 }
-.tail { border-left: 2px solid var(--line); padding-left: 10px; font-size: 13px }
+.card h3 .resume { font-weight: normal }
+.tail { margin-top: 6px }
+.tail summary { color: var(--dim); cursor: pointer; font-size: 12px; width: fit-content }
+.tail summary:hover { color: var(--accent) }
+.entries { border-left: 2px solid var(--line); padding-left: 10px; margin-top: 6px;
+           font-size: 13px }
 .said { margin: 6px 0 }
 .said .who { color: var(--dim); font-size: 11px; text-transform: uppercase;
              letter-spacing: .06em; display: block }

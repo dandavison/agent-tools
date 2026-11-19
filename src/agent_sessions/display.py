@@ -26,6 +26,16 @@ def date(when: int | None, with_time: bool = False) -> str:
     return time.strftime(shape, time.localtime(when))
 
 
+def ago(when: int | None) -> str:
+    if when is None:
+        return "never"
+    seconds = int(time.time()) - when
+    for size, unit in ((86400, "d"), (3600, "h"), (60, "m")):
+        if seconds >= size:
+            return f"{seconds // size}{unit} ago"
+    return "just now"
+
+
 def tokens(n: int | None) -> str:
     if not n:
         return ""

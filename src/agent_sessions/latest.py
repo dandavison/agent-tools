@@ -10,7 +10,8 @@ import sqlite3
 from dataclasses import asdict, dataclass
 
 from agent_sessions import index, query, wormhole
-from agent_sessions.models import Block, Ran, Said
+from agent_sessions.models import Block, Delta, Discovered, Ran, Said
+from agent_sessions.sources import Source
 
 # Which agent-sessions source each account is.
 ACCOUNTS = {"work": "claude", "personal": "claude-personal"}
@@ -22,7 +23,8 @@ TAIL = 6
 @dataclass(frozen=True, slots=True)
 class Latest:
     session: dict
-    mtime: int
+    # When the last user or assistant message was sent.
+    active_at: int
     running: str
     tail: list[Block]
 
@@ -33,28 +35,42 @@ class Latest:
 
 
 def latest(agents: list[str], n: int = SHOWN) -> list[Latest]:
-    """The `n` transcripts of these agents most recently written to, newest first."""
+    """The `n` sessions of these agents with the most recent messages, newest first.
+
+    Not ranked by file mtime: Claude appends records with no timestamp, such as
+    the title and the mode, to sessions that finished long ago. Files are read
+    newest-mtime first, and reading stops once no remaining file can hold a
+    message newer than the `n` found, since a message is never newer than its
+    file.
+    """
     found = sorted(
         ((index.SOURCES[a], d) for a in agents for d in index.SOURCES[a].discover()),
         key=lambda pair: pair[1].mtime,
         reverse=True,
     )
-    attributor = wormhole.Attributor(wormhole.worktrees())
-    running = {a: index.SOURCES[a].live() for a in agents}
-    out: list[Latest] = []
+    read: list[tuple[int, Source, Discovered, Delta]] = []
     for source, discovered in found:
-        if len(out) == n:
+        if len(read) >= n and discovered.mtime < sorted(r[0] for r in read)[-n]:
             break
         delta = source.ingest(discovered.path)
         if delta is None:
             continue
+        stamps = [x.ts for x in delta.nodes if x.ts and x.role in ("user", "assistant")]
+        if stamps:
+            read.append((max(stamps), source, discovered, delta))
+    newest = sorted(read, key=lambda r: r[0], reverse=True)[:n]
+
+    attributor = wormhole.Attributor(wormhole.worktrees())
+    running = {a: index.SOURCES[a].live() for a in agents}
+    out: list[Latest] = []
+    for active_at, source, discovered, delta in newest:
         session = delta.session
         session.project = attributor.project_for(session.cwd)
         live = running[source.name].get(session.native_id)
         out.append(
             Latest(
                 session=asdict(session),
-                mtime=discovered.mtime,
+                active_at=active_at,
                 running=live.status if live else "",
                 tail=source.blocks(discovered.path, tip=True)[-TAIL:],
             )
