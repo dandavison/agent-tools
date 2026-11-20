@@ -205,14 +205,14 @@ def _found(
         # bm25() may only be called where the fts table is queried directly,
         # so ranking and picking the best message are separate steps.
         source = "node_fts JOIN node ON node.rowid = node_fts.rowid"
-        matching, needles = "node_fts MATCH ?", [as_match(text)]
+        matching, params = "node_fts MATCH ?", [as_match(text)]
         rank = f"bm25(node_fts) * (1 + {_RECENCY})"
     else:
-        needles = _needles(text)
-        if not needles:
+        params = needles(text)
+        if not params:
             return []
         source = "node"
-        matching = " AND ".join("instr(lower(node.text), ?) > 0" for _ in needles)
+        matching = " AND ".join("instr(lower(node.text), ?) > 0" for _ in params)
         rank = "-COALESCE(node.ts, 0)"
     partition = "COALESCE(turn, point)" if per_turn else "sid"
     rows = conn.execute(
@@ -241,17 +241,17 @@ def _found(
         ORDER BY best.rank
         LIMIT ? OFFSET ?
         """,
-        [*needles, *values, limit, offset],
+        [*params, *values, limit, offset],
     )
     return [dict(row) for row in rows]
 
 
-def _needles(text: str) -> list[str]:
+def needles(text: str) -> list[str]:
     """Words and "quoted phrases", each to be found as it is, ignoring case."""
-    return [needle.lower() for quoted, bare in _NEEDLES.findall(text) if (needle := quoted or bare)]
+    return [needle.lower() for quoted, bare in NEEDLES.findall(text) if (needle := quoted or bare)]
 
 
-_NEEDLES = re.compile(r'"([^"]*)"?|(\S+)')
+NEEDLES = re.compile(r'"([^"]*)"?|(\S+)')
 
 
 def as_match(text: str) -> str:

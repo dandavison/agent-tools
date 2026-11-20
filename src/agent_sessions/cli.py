@@ -27,6 +27,7 @@ from agent_sessions import (
     log,
     models,
     operations,
+    picker,
     query,
     reload,
     render,
@@ -224,6 +225,7 @@ def filters(project, agent, since, min_context, source, recipe, any_source) -> q
 @main.command(
     epilog="""\b
 Examples
+  $ agent sessions search                               # at a terminal: pick a turn
   $ agent sessions search compaction                    # any message containing it
   $ agent sessions search relocat worktree              # both, in one message, any order
   $ agent sessions search '"worktree relocation"'       # the exact phrase
@@ -262,6 +264,13 @@ def search(
 ) -> None:
     """Find agent-sessions whose text matches QUERY. Best match first, one per line.
 
+    Typed at a terminal, with no --json, -q or --format, it opens an fzf picker
+    instead, starting from QUERY: the matching turns update as you type, enter
+    resumes the session and alt-enter resumes at the turn (which forks). alt-p,
+    alt-a and alt-w switch between this project and all, between accounts, and
+    between substring and word matching; ctrl-s filters the rows shown; alt-h
+    lists the keys.
+
     By default every word of QUERY, or "quoted phrase", must occur in one
     message, ignoring case, and the most recent match comes first. Punctuation
     is taken literally, so a URL or a path finds itself.
@@ -279,6 +288,23 @@ def search(
     what was said, not what was run. Use `agent sessions cat --tools` for those.
     """
     out = renderer(fmt, as_json, quiet)
+    if not (fmt or as_json or quiet) and _at_terminal():
+        here = None if project else wormhole.project_at(os.getcwd())
+        default_limit = (
+            click.get_current_context().get_parameter_source("limit")
+            is click.core.ParameterSource.DEFAULT
+        )
+        code = picker.run(
+            initial_query=query_text or "",
+            scopes=_scopes(project, all_projects, here),
+            words=words,
+            agent=agent,
+            filters=filters(None, None, since, min_context, source, recipe, any_source),
+            limit=PICKER_LIMIT if default_limit else limit,
+        )
+        if code:
+            sys.exit(code)
+        return
     if not query_text:
         raise click.UsageError("give a QUERY.")
     if not project and not all_projects and (here := wormhole.project_at(os.getcwd())):
@@ -307,6 +333,24 @@ def search(
     )
     if hits:
         _next(out, hits[0]["id"], "show {id} --turns", "cat --tools", "tree", "resume")
+
+
+# More than a terminal shows, so that filtering them with ctrl-s finds something.
+PICKER_LIMIT = 200
+
+
+def _at_terminal() -> bool:
+    """A person typing, rather than an agent or a pipe: the one caller the picker is for."""
+    return render.detect() is Format.HUMAN and sys.stdin.isatty()
+
+
+def _scopes(project: str | None, all_projects: bool, here: str | None) -> list[str]:
+    """The projects the picker cycles through, starting with the one asked for. "" is all."""
+    if project:
+        return [project, ""]
+    if all_projects:
+        return ["", here] if here else [""]
+    return [here, ""] if here else [""]
 
 
 @main.command(name="ls")
@@ -448,7 +492,10 @@ Examples
 @click.option("--whole", is_flag=True, help="Include branches that were abandoned.")
 @click.option("--last", is_flag=True, help="Only the most recent turn.")
 @click.option("--upto", is_flag=True, help="Everything up to the end of the point's turn.")
-def cat(id: str, tools: bool, whole: bool, last: bool, upto: bool) -> None:
+@click.option(
+    "--highlight", metavar="TEXT", help="Mark TEXT's words and start a few lines above the first."
+)
+def cat(id: str, tools: bool, whole: bool, last: bool, upto: bool, highlight: str | None) -> None:
     """Print a session as markdown, read from the transcript itself.
 
     Not from the index, which holds no tool output: `--tools` is the only way
@@ -479,7 +526,29 @@ def cat(id: str, tools: bool, whole: bool, last: bool, upto: bool) -> None:
         conversation = _upto(conversation, at)
     elif at or last:
         conversation = _one_turn(conversation, at, last)
-    _write(source.render_blocks(conversation, tools=tools))
+    chunks = source.render_blocks(conversation, tools=tools)
+    _write(_highlighted(chunks, highlight) if highlight else chunks)
+
+
+# Lines shown above the first match, so it is read in its context.
+LEAD = 3
+
+
+def _highlighted(chunks: Iterator[str], text: str) -> Iterator[str]:
+    """The transcript from just above where `text` first matches, with its words marked."""
+    needles = picker.highlighted(text)
+    lines = "".join(chunks).splitlines()
+    lowered = [line.lower() for line in lines]
+    # Where every word is on one line if there is such a line, else where any is.
+    first = next(
+        (i for i, line in enumerate(lowered) if all(n.lower() in line for n in needles)),
+        next((i for i, line in enumerate(lowered) if any(n.lower() in line for n in needles)), 0),
+    )
+    start = max(0, first - LEAD)
+    if start:
+        yield f"{picker.DIM}… {display.plural(start, 'line')} above{picker.RESET}\n"
+    for line in lines[start:]:
+        yield picker.highlight(line, needles) + "\n"
 
 
 def _upto(conversation: list[Block], at: str) -> list[Block]:

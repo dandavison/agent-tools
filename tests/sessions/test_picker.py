@@ -103,8 +103,8 @@ def test_the_account_is_shown(conn) -> None:
 
 
 def test_word_matching_is_stemmed(conn) -> None:
-    assert rows(conn, "reconcile") == []
-    assert [r[0] for r in rows(conn, "reconcile", match="words")] == ["claude:w1@a1"]
+    assert rows(conn, "reconciling") == []
+    assert [r[0] for r in rows(conn, "reconciling", match="words")] == ["claude:w1@a1"]
 
 
 def test_an_empty_query_lists_the_most_recent_sessions(conn) -> None:

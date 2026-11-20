@@ -369,6 +369,7 @@ Print a session as markdown, read from the transcript itself.
 - `--whole` — Include branches that were abandoned.
 - `--last` — Only the most recent turn.
 - `--upto` — Everything up to the end of the point's turn.
+- `--highlight` — Mark TEXT's words and start a few lines above the first.
 
 ```
 $ agent sessions cat claude:7e90a7c6 --tools         # the whole thing
@@ -454,6 +455,7 @@ Find agent-sessions whose text matches QUERY. Best match first, one per line.
 - `--words` — Stemmed word search, with phrases and OR / NOT.
 
 ```
+$ agent sessions search                               # at a terminal: pick a turn
 $ agent sessions search compaction                    # any message containing it
 $ agent sessions search relocat worktree              # both, in one message, any order
 $ agent sessions search '"worktree relocation"'       # the exact phrase
