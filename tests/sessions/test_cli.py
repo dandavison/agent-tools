@@ -1,5 +1,6 @@
 """The CLI is the product, and its job is to cost an agent as few calls as possible."""
 
+import re
 from pathlib import Path
 
 import orjson
@@ -272,6 +273,48 @@ def test_search_without_a_query_outside_a_terminal_is_a_usage_error(indexed: Pat
     assert run("search")[0] == cli.EXIT_USAGE
 
 
+@pytest.fixture
+def picked(monkeypatch: pytest.MonkeyPatch) -> list[dict]:
+    """At a terminal, with the picker recording how it was started instead of starting."""
+    calls: list[dict] = []
+    monkeypatch.setattr(cli, "_at_terminal", lambda: True)
+    monkeypatch.setattr(cli.picker, "run", lambda **kw: calls.append(kw) or 0)
+    return calls
+
+
+def test_search_at_a_terminal_opens_the_picker(indexed: Path, run, picked: list[dict]) -> None:
+    assert run("search")[0] == 0
+    assert picked[0]["initial_query"] == ""
+
+
+def test_the_query_given_is_where_the_picker_starts(indexed: Path, run, picked: list[dict]) -> None:
+    run("search", "relocating", "--words")
+    assert picked[0]["initial_query"] == "relocating"
+    assert picked[0]["words"] is True
+
+
+def test_the_picker_starts_in_the_project_run_in_and_can_widen(
+    indexed: Path, run, picked: list[dict], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(cli.wormhole, "project_at", lambda path: "temporal")
+    run("search")
+    run("search", "-A")
+    run("search", "-p", "wormhole")
+    assert [c["scopes"] for c in picked] == [["temporal", ""], ["", "temporal"], ["wormhole", ""]]
+
+
+def test_the_picker_from_no_project_has_one_scope(indexed: Path, run, picked: list[dict]) -> None:
+    run("search")
+    assert picked[0]["scopes"] == [""]
+
+
+def test_asking_for_a_format_lists_rather_than_picks(
+    indexed: Path, run, picked: list[dict]
+) -> None:
+    assert run("search", "relocating", "--json")[0] == 0
+    assert picked == []
+
+
 def test_a_malformed_duration_is_a_usage_error(indexed: Path, run) -> None:
     code, _, err = run("ls", "--since", "2y")
     assert code == cli.EXIT_USAGE
@@ -442,3 +485,17 @@ def test_a_session_not_built_from_a_source_is_not_found_by_it(
 ) -> None:
     _, out, _ = run(*args)
     assert ID not in out
+
+
+def test_cat_highlight_starts_near_the_match_and_marks_it(transcribed: str, run) -> None:
+    _, out, _ = run("cat", transcribed, "--highlight", "SECOND answer")
+    assert "\x1b[" in out
+    lines = re.sub(r"\x1b\[[0-9;]*m", "", out).splitlines()
+    assert "lines above" in lines[0]
+    assert any("second answer" in line for line in lines[:6])
+
+
+def test_cat_highlight_of_a_turn_is_that_turn(transcribed: str, run) -> None:
+    _, out, _ = run("cat", f"{transcribed}@u1", "--highlight", "answer")
+    plain = re.sub(r"\x1b\[[0-9;]*m", "", out)
+    assert "first answer" in plain and "second" not in plain

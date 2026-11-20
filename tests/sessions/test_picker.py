@@ -1,0 +1,164 @@
+"""The interactive search: rows fzf lists for a query, and the fzf command around them."""
+
+import re
+import shlex
+import sys
+from pathlib import Path
+
+import pytest
+
+from agent_sessions import db, picker, query
+from agent_sessions.models import Node, Session
+
+NOW = 1_785_000_000
+SESSIONS = f"{shlex.quote(sys.executable)} -m agent_sessions.cli"
+
+
+def session(id: str, **kw) -> Session:
+    return Session(
+        id=id,
+        agent=kw.pop("agent", "claude"),
+        native_id=id.split(":")[1],
+        path=f"/t/{id}.jsonl",
+        ended_at=kw.pop("ended_at", NOW),
+        **kw,
+    )
+
+
+@pytest.fixture
+def conn(tmp_path: Path):
+    conn = db.connect(tmp_path / "index.db")
+    for s in [
+        session("claude:w1", project="wormhole", title="relocating worktrees"),
+        session(
+            "claude-personal:p1",
+            agent="claude-personal",
+            project="agent-tools",
+            title="session search",
+            ended_at=NOW - 100,
+        ),
+    ]:
+        db.write_session(conn, s)
+    db.write_nodes(
+        conn,
+        [
+            Node("claude:w1", "u1", None, 0, "user", NOW - 20, "why is conform relocating"),
+            Node("claude:w1", "a1", "u1", 1, "assistant", NOW - 10, "It reconciles worktrees."),
+            Node("claude-personal:p1", "u2", None, 0, "user", NOW - 200, "search\nworktrees"),
+        ],
+    )
+    db.reindex_fts(conn)
+    conn.commit()
+    return conn
+
+
+STATE = {"scope": "", "accounts": "both", "match": "substring"}
+
+PLAIN = re.compile(r"\x1b\[[0-9;]*m")
+
+
+def rows(conn, text: str, **state: str) -> list[list[str]]:
+    found = picker.rows(conn, text, STATE | state, query.Filters(), 50)
+    return [line.split("\t") for line in found]
+
+
+# --- rows --------------------------------------------------------------------
+
+
+def test_a_row_is_the_point_to_resume_at_the_session_and_what_is_shown(conn) -> None:
+    [row] = rows(conn, "reconciles")
+    assert row[:2] == ["claude:w1@a1", "claude:w1"]
+    shown = PLAIN.sub("", row[2])
+    assert "wormhole" in shown and "relocating worktrees" in shown and "reconciles" in shown
+
+
+def test_each_matching_turn_is_a_row(conn) -> None:
+    assert [r[0] for r in rows(conn, "worktrees")] == ["claude:w1@a1", "claude-personal:p1@u2"]
+
+
+def test_the_match_is_highlighted(conn) -> None:
+    [row] = rows(conn, "reconciles")
+    assert "\x1b[" in row[2].split("reconciles")[0][-12:]
+
+
+def test_rows_are_one_line_each(conn) -> None:
+    """A message that matched may run over several lines; a row may not."""
+    found = picker.rows(conn, "worktrees", STATE, query.Filters(), 50)
+    assert len(found) == 2 and not any("\n" in line for line in found)
+
+
+def test_scope_narrows_to_a_project(conn) -> None:
+    assert [r[1] for r in rows(conn, "worktrees", scope="wormhole")] == ["claude:w1"]
+
+
+def test_accounts_narrow_to_one(conn) -> None:
+    assert [r[1] for r in rows(conn, "worktrees", accounts="claude-personal")] == [
+        "claude-personal:p1"
+    ]
+
+
+def test_the_account_is_shown(conn) -> None:
+    shown = [PLAIN.sub("", r[2]) for r in rows(conn, "worktrees")]
+    assert shown[0].startswith("work") and shown[1].startswith("pers")
+
+
+def test_word_matching_is_stemmed(conn) -> None:
+    assert rows(conn, "reconcile") == []
+    assert [r[0] for r in rows(conn, "reconcile", match="words")] == ["claude:w1@a1"]
+
+
+def test_an_empty_query_lists_the_most_recent_sessions(conn) -> None:
+    assert [r[:2] for r in rows(conn, "")] == [
+        ["claude:w1", "claude:w1"],
+        ["claude-personal:p1", "claude-personal:p1"],
+    ]
+
+
+def test_a_malformed_word_query_lists_nothing_rather_than_failing(conn) -> None:
+    assert rows(conn, '"unclosed AND', match="words") == []
+
+
+# --- the fzf command ---------------------------------------------------------
+
+
+def bound(args: list[str]) -> dict[str, str]:
+    return dict(args[i + 1].split(":", 1) for i, a in enumerate(args) if a == "--bind")
+
+
+def test_enter_resumes_the_session_and_alt_enter_the_turn() -> None:
+    keys = bound(picker.build(scopes=["wormhole", ""]).fzf_args())
+    assert keys["enter"] == f"become({SESSIONS} resume {{2}})"
+    assert keys["alt-enter"] == f"become({SESSIONS} resume {{1}})"
+
+
+def test_the_preview_is_the_turn_with_the_match_in_view() -> None:
+    args = picker.build(scopes=[""]).fzf_args()
+    preview = args[args.index("--preview") + 1]
+    assert f"{SESSIONS} cat {{1}} --highlight {{q}}" in preview
+
+
+def test_the_scope_starts_at_the_project_given_and_can_widen() -> None:
+    args = picker.build(scopes=["wormhole", ""]).fzf_args()
+    assert "project: wormhole" in args[args.index("--footer") + 1]
+    assert "alt-p" in bound(args)
+
+
+def test_with_one_scope_there_is_nothing_to_toggle() -> None:
+    args = picker.build(scopes=[""]).fzf_args()
+    assert "all projects" in args[args.index("--footer") + 1]
+    assert "alt-p" not in bound(args)
+
+
+def test_accounts_and_matching_are_toggles() -> None:
+    keys = bound(picker.build(scopes=[""]).fzf_args())
+    assert "_toggle accounts" in keys["alt-a"]
+    assert "_toggle match" in keys["alt-w"]
+
+
+def test_the_index_is_brought_up_to_date_while_searching() -> None:
+    assert f"{SESSIONS} sync -q" in picker.build(scopes=[""])._background
+
+
+def test_typing_does_not_lose_line_editing_keys() -> None:
+    keys = bound(picker.build(scopes=["wormhole", ""]).fzf_args())
+    assert not {"ctrl-a", "ctrl-e", "ctrl-w", "ctrl-u", "ctrl-f", "ctrl-b"} & set(keys)
