@@ -54,6 +54,16 @@ def run(project: str, cwd: str, command: str, pid: int | None = None) -> None:
     _post("/terminal/run", params)
 
 
+def project_at(path: str) -> str | None:
+    """The project whose working tree holds `path`, without the task.
+
+    Without it because searching from a task's worktree should find what was
+    done in the project's other tasks too.
+    """
+    key = Attributor(worktrees()).project_for(path)
+    return key.split(":")[0] if key else None
+
+
 class Attributor:
     """Maps an arbitrary path to the project whose working tree contains it.
 

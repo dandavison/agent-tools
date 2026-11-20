@@ -450,7 +450,9 @@ def test_an_old_match_still_wins_if_recent_ones_are_much_worse(conn) -> None:
             ),
         ],
     )
-    assert query.search(conn, "kangaroo", query.Filters(), 10, match="words")[0]["id"] == "claude:old"
+    assert (
+        query.search(conn, "kangaroo", query.Filters(), 10, match="words")[0]["id"] == "claude:old"
+    )
 
 
 # --- how matching behaves --------------------------------------------------

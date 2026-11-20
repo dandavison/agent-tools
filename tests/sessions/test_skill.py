@@ -15,7 +15,7 @@ def test_commands_taking_an_id_say_so() -> None:
     text = skill.generate()
     assert "### `agent sessions show ID`" in text
     assert "### `agent sessions resume ID[@POINT]`" in text
-    assert "### `agent sessions search QUERY`" in text
+    assert "### `agent sessions search [QUERY]`" in text
 
 
 def test_commands_taking_nothing_have_no_stray_metavar() -> None:

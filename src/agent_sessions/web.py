@@ -165,7 +165,7 @@ def _found(
         any_source=params.get("sources") == "any",
     )
     if text:
-        return query.search(conn, text, filters, limit, offset)
+        return query.search(conn, text, filters, limit, offset, match="words")
     return query.recent(conn, filters, sort, limit, reverse, offset)
 
 

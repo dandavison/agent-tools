@@ -58,13 +58,13 @@ class Filters:
             clauses.append(f"({(' OR ' if self.any_source else ' AND ').join(c for c, _ in used)})")
             values += [v for _, v in used]
         if self.agent:
-            clauses.append("agent = ?")
+            clauses.append("session.agent = ?")
             values.append(self.agent)
         if self.since:
-            clauses.append("ended_at >= ?")
+            clauses.append("session.ended_at >= ?")
             values.append(int(time.time()) - parse_duration(self.since))
         if self.min_context:
-            clauses.append("context_tokens >= ?")
+            clauses.append("session.context_tokens >= ?")
             values.append(parse_count(self.min_context))
         return (" AND ".join(clauses) or "1", values)
 
@@ -104,8 +104,8 @@ def _project(pattern: str) -> tuple[str, list[object]]:
     the bare repo while a live one keeps its branch.
     """
     if any(c in pattern for c in "*?["):
-        return "project GLOB ?", [pattern]
-    return "(project = ? OR project LIKE ?)", [pattern, f"{pattern}:%"]
+        return "session.project GLOB ?", [pattern]
+    return "(session.project = ? OR session.project LIKE ?)", [pattern, f"{pattern}:%"]
 
 
 def parse_duration(text: str) -> int:
@@ -141,41 +141,117 @@ def recent(
     return [dict(row) for row in rows]
 
 
-def search(
-    conn: sqlite3.Connection, query: str, filters: Filters, limit: int, offset: int = 0
-) -> list[dict]:
-    """Sessions with a node matching `query`, best match first.
+MATCHES = ("substring", "words")
 
-    Ranking blends BM25 with recency: what I am looking for is nearly always
-    something recent, and a five-month-old exact match is rarely the one. A
-    session is scored by its single best node, and shows that node as the snippet.
+# What was said, by me or the agent. Tool calls are not indexed at all, and an
+# attachment is what a hook or a file put into the context, not what anyone said.
+SAID = "node.role IN ('user', 'assistant', 'summary') AND node.text != ''"
+
+
+def search(
+    conn: sqlite3.Connection,
+    text: str,
+    filters: Filters,
+    limit: int,
+    offset: int = 0,
+    match: str = "substring",
+) -> list[dict]:
+    """Sessions with a message matching `text`, best match first, each with its best message."""
+    return _found(conn, text, filters, limit, offset, match, per_turn=False)
+
+
+def hits(
+    conn: sqlite3.Connection,
+    text: str,
+    filters: Filters,
+    limit: int,
+    offset: int = 0,
+    match: str = "substring",
+) -> list[dict]:
+    """Turns with a message matching `text`, best match first, each with its best message.
+
+    A row is a session row plus `turn`, the uuid of what I said to start the
+    turn, and `point`, `role` and `snippet` for the message that matched. A fork
+    is written as a copy of its parent's records, uuids and all, so a turn the
+    two share is found once, in whichever session was active more recently.
+    """
+    return _found(conn, text, filters, limit, offset, match, per_turn=True)
+
+
+def _found(
+    conn: sqlite3.Connection,
+    text: str,
+    filters: Filters,
+    limit: int,
+    offset: int,
+    match: str,
+    per_turn: bool,
+) -> list[dict]:
+    """The one query behind both views of a search, which differ only in what a row is.
+
+    `substring`: every word, or "quoted phrase", occurs in one message,
+    ignoring case; most recent match first. This is what makes sense while a
+    query is still being typed. SQLite's lower() only folds ASCII, so case is
+    not ignored in other scripts.
+
+    `words`: SQLite FTS5, stemmed, with phrases and operators. Ranking blends
+    BM25 with recency: what I am looking for is nearly always something recent,
+    and a five-month-old exact match is rarely the one.
     """
     where, values = filters.where()
+    if match == "words":
+        if not text.strip():
+            return []
+        # bm25() may only be called where the fts table is queried directly,
+        # so ranking and picking the best message are separate steps.
+        source = "node_fts JOIN node ON node.rowid = node_fts.rowid"
+        matching, needles = "node_fts MATCH ?", [as_match(text)]
+        rank = f"bm25(node_fts) * (1 + {_RECENCY})"
+    else:
+        needles = _needles(text)
+        if not needles:
+            return []
+        source = "node"
+        matching = " AND ".join("instr(lower(node.text), ?) > 0" for _ in needles)
+        rank = "-COALESCE(node.ts, 0)"
+    partition = "COALESCE(turn, point)" if per_turn else "sid"
     rows = conn.execute(
         f"""
         WITH matched AS (
-            -- bm25() may only be called where the fts table is queried directly,
-            -- so ranking and picking the best node per session are separate steps.
-            SELECT node.session_id AS sid, node.text AS text, bm25(node_fts) AS rank
-            FROM node_fts
-            JOIN node ON node.rowid = node_fts.rowid
-            WHERE node_fts MATCH ?
+            SELECT node.session_id AS sid, node.uuid AS point, node.role AS role,
+                   node.text AS snippet, {rank} AS rank, session.ended_at AS active,
+                   (SELECT t.uuid FROM node t
+                     WHERE t.session_id = node.session_id AND t.seq <= node.seq
+                       AND t.role IN ('user', 'summary') AND t.text != ''
+                     ORDER BY t.seq DESC LIMIT 1) AS turn
+            FROM {source}
+            JOIN session ON session.id = node.session_id
+            WHERE {matching} AND {SAID} AND {where}
         ),
         best AS (
-            SELECT sid, text, rank,
-                   row_number() OVER (PARTITION BY sid ORDER BY rank) AS n
+            SELECT *, row_number() OVER (
+                PARTITION BY {partition} ORDER BY rank, active DESC
+            ) AS n
             FROM matched
         )
-        SELECT {COLUMNS}, best.text AS snippet, best.rank AS rank
+        SELECT {COLUMNS}, best.turn, best.point, best.role, best.snippet, best.rank
         FROM best
         JOIN session ON session.id = best.sid
-        WHERE best.n = 1 AND {where}
-        ORDER BY best.rank * (1 + {_RECENCY}) ASC
+        WHERE best.n = 1
+        ORDER BY best.rank
         LIMIT ? OFFSET ?
         """,
-        [as_match(query), *values, limit, offset],
+        [*needles, *values, limit, offset],
     )
     return [dict(row) for row in rows]
+
+
+def _needles(text: str) -> list[str]:
+    """Words and "quoted phrases", each to be found as it is, ignoring case."""
+    return [needle.lower() for quoted, bare in _NEEDLES.findall(text) if (needle := quoted or bare)]
+
+
+_NEEDLES = re.compile(r'"([^"]*)"?|(\S+)')
 
 
 def as_match(text: str) -> str:

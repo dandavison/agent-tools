@@ -1,5 +1,6 @@
 """The agent sessions command line."""
 
+import os
 import sqlite3
 import sys
 import webbrowser
@@ -32,6 +33,7 @@ from agent_sessions import (
     skill,
     topology,
     web,
+    wormhole,
 )
 from agent_sessions.agents import NotInstalled
 from agent_sessions.forget import forget as forget_session
@@ -235,8 +237,11 @@ Examples
   $ agent sessions search compaction -q | head -1       # bare id, to pipe
 """
 )
-@click.argument("query_text", metavar="QUERY")
+@click.argument("query_text", metavar="[QUERY]", required=False)
 @filter_options
+@click.option("-A", "--all-projects", is_flag=True, help="Every project, not only the one run in.")
+@click.option("--turns", is_flag=True, help="One row per matching turn, not per session.")
+@click.option("--words", is_flag=True, help="Stemmed word search, with phrases and OR / NOT.")
 @format_option
 def search(
     query_text,
@@ -248,35 +253,54 @@ def search(
     recipe,
     any_source,
     limit,
+    all_projects,
+    turns,
+    words,
     fmt,
     as_json,
     quiet,
 ) -> None:
     """Find agent-sessions whose text matches QUERY. Best match first, one per line.
 
-    Matching is case-insensitive and stemmed, so `relocate` finds "relocating".
-    QUERY is SQLite FTS5 syntax: bare words are ANDed, "quoted phrases" are
-    literal, and OR / NOT work as expected. Ranking blends how well the text
-    matches with how recent the session is.
+    By default every word of QUERY, or "quoted phrase", must occur in one
+    message, ignoring case, and the most recent match comes first. Punctuation
+    is taken literally, so a URL or a path finds itself.
 
-    Stemming makes prefix search a trap: "relocating" is stored as `reloc`, so
-    `reloc*` matches it and `relocat*` does not. Stemming usually covers what
-    you wanted a prefix for anyway.
+    `--words` uses SQLite full-text search instead: whole words, stemmed, so
+    `relocate` finds "relocating", with "quoted phrases", OR and NOT, ranked by
+    how well the text matches and how recent the session is. Stemming makes
+    prefix search a trap there: "relocating" is stored as `reloc`, so `reloc*`
+    matches it and `relocat*` does not.
+
+    Only the project run in, with its tasks, unless `-p` names others or `-A`
+    asks for all of them.
 
     Tool calls and their output are deliberately not indexed, so this searches
     what was said, not what was run. Use `agent sessions cat --tools` for those.
     """
     out = renderer(fmt, as_json, quiet)
+    if not query_text:
+        raise click.UsageError("give a QUERY.")
+    if not project and not all_projects and (here := wormhole.project_at(os.getcwd())):
+        project = here
+        out.hint(f"Only {here} and its tasks; -A for every project.")
     conn = db.connect()
+    found = query.hits if turns else query.search
     try:
-        hits = query.search(
+        hits = found(
             conn,
             query_text,
             filters(project, agent, since, min_context, source, recipe, any_source),
             limit,
+            match="words" if words else "substring",
         )
     except sqlite3.OperationalError as e:
         raise click.UsageError(f"bad query {query_text!r}: {e}") from e
+    if turns:
+        _report(out, [display.hit(h, query_text) for h in hits], quiet_key="at")
+        if hits:
+            _next(out, f"{hits[0]['id']}@{hits[0]['point']}", "resume {id}", "cat", "show")
+        return
     _report(
         out,
         [display.row(h) | {"snippet": display.snippet(h["snippet"], query_text)} for h in hits],
@@ -888,8 +912,8 @@ def _resolve_point(conn: sqlite3.Connection, id: str) -> tuple[dict, str]:
     return session, point["uuid"]
 
 
-def _report(out: Renderer, rows: list[dict]) -> None:
-    out.table(rows)
+def _report(out: Renderer, rows: list[dict], quiet_key: str = "id") -> None:
+    out.table(rows, quiet_key=quiet_key)
     if not rows:
         raise NoResults()
 

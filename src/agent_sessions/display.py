@@ -58,6 +58,19 @@ def row(s: dict) -> dict:
     }
 
 
+def hit(h: dict, query_text: str) -> dict:
+    """One turn a search found, with the point to resume at and what matched there."""
+    return {
+        "at": f"{h['id']}@{h['point']}",
+        "id": h["id"],
+        "project": h["project"],
+        "when": date(h["ended_at"]),
+        "role": h["role"],
+        "title": h["title"],
+        "snippet": snippet(h["snippet"], query_text),
+    }
+
+
 def details(s: dict) -> dict:
     """One session, in full."""
     return {

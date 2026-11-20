@@ -437,7 +437,7 @@ $ agent sessions resume claude:7e90a7c6@9f3c1d20    # from a point inside it
 $ agent sessions resume claude:7e90a7c6 --remote    # to carry on from a phone
 ```
 
-### `agent sessions search QUERY`
+### `agent sessions search [QUERY]`
 
 Find agent-sessions whose text matches QUERY. Best match first, one per line.
 
@@ -449,6 +449,9 @@ Find agent-sessions whose text matches QUERY. Best match first, one per line.
 - `--recipe` — Only sessions whose context this recipe built.
 - `--any-source` — Any of the sources and recipe, not all.
 - `-n, --limit` — How many at most.
+- `-A, --all-projects` — Every project, not only the one run in.
+- `--turns` — One row per matching turn, not per session.
+- `--words` — Stemmed word search, with phrases and OR / NOT.
 
 ```
 $ agent sessions search compaction                    # case-insensitive, and stemmed:
