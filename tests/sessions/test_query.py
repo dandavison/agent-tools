@@ -237,7 +237,7 @@ def test_search_returns_one_row_per_session(conn) -> None:
 def test_recency_outranks_a_denser_old_match(conn) -> None:
     """A five-month-old match is rarely the one being looked for."""
     corpus(conn)
-    hits = query.search(conn, "relocation", query.Filters(), 10)
+    hits = query.search(conn, "relocation", query.Filters(), 10, match="words")
     assert hits[0]["id"] == "claude:new"
 
 
@@ -254,7 +254,7 @@ def test_search_carries_the_matching_text_as_a_snippet(conn) -> None:
 
 def test_search_supports_phrases(conn) -> None:
     corpus(conn)
-    assert ids(query.search(conn, '"worktree relocation"', query.Filters(), 10)) == {
+    assert ids(query.search(conn, '"worktree relocation"', query.Filters(), 10, match="words")) == {
         "claude:old",
         "claude:new",
     }
@@ -450,7 +450,7 @@ def test_an_old_match_still_wins_if_recent_ones_are_much_worse(conn) -> None:
             ),
         ],
     )
-    assert query.search(conn, "kangaroo", query.Filters(), 10)[0]["id"] == "claude:old"
+    assert query.search(conn, "kangaroo", query.Filters(), 10, match="words")[0]["id"] == "claude:old"
 
 
 # --- how matching behaves --------------------------------------------------
@@ -473,23 +473,176 @@ def test_search_is_case_insensitive(conn, q: str) -> None:
 @pytest.mark.parametrize("q", ["relocate", "relocated", "relocation", "relocating"])
 def test_search_is_stemmed(conn, q: str) -> None:
     stemming_corpus(conn)
-    assert len(query.search(conn, q, query.Filters(), 10)) == 1
+    assert len(query.search(conn, q, query.Filters(), 10, match="words")) == 1
 
 
 def test_a_prefix_must_target_the_stem(conn) -> None:
     """ "Relocating" is stored as `reloc`, so a longer prefix cannot match it."""
     stemming_corpus(conn)
-    assert len(query.search(conn, "reloc*", query.Filters(), 10)) == 1
-    assert query.search(conn, "relocat*", query.Filters(), 10) == []
+    assert len(query.search(conn, "reloc*", query.Filters(), 10, match="words")) == 1
+    assert query.search(conn, "relocat*", query.Filters(), 10, match="words") == []
 
 
 def test_bare_words_are_anded(conn) -> None:
     stemming_corpus(conn)
-    assert len(query.search(conn, "relocating worktrees", query.Filters(), 10)) == 1
-    assert query.search(conn, "relocating kangaroo", query.Filters(), 10) == []
+    assert len(query.search(conn, "relocating worktrees", query.Filters(), 10, match="words")) == 1
+    assert query.search(conn, "relocating kangaroo", query.Filters(), 10, match="words") == []
 
 
 def test_or_and_not(conn) -> None:
     stemming_corpus(conn)
-    assert len(query.search(conn, "kangaroo OR worktrees", query.Filters(), 10)) == 1
-    assert query.search(conn, "worktrees NOT relocating", query.Filters(), 10) == []
+    assert len(query.search(conn, "kangaroo OR worktrees", query.Filters(), 10, match="words")) == 1
+    assert query.search(conn, "worktrees NOT relocating", query.Filters(), 10, match="words") == []
+
+
+# --- substring matching ----------------------------------------------------
+#
+# What a search matches while it is still being typed: every word a substring
+# of one message, as rg would find it.
+
+
+def test_substring_is_the_default_and_matches_part_of_a_word(conn) -> None:
+    stemming_corpus(conn)
+    assert len(query.search(conn, "relocat", query.Filters(), 10)) == 1
+    assert len(query.search(conn, "orktree", query.Filters(), 10)) == 1
+
+
+def test_substring_is_case_insensitive(conn) -> None:
+    stemming_corpus(conn)
+    assert len(query.search(conn, "RELOCATING worktrees", query.Filters(), 10)) == 1
+
+
+def test_substring_needs_every_word_in_the_same_message(conn) -> None:
+    corpus(conn)
+    populate(
+        conn,
+        [session("claude:split")],
+        [
+            Node("claude:split", "s1", None, 0, "user", NOW, "kangaroo"),
+            Node("claude:split", "s2", "s1", 1, "assistant", NOW, "wallaby"),
+        ],
+    )
+    assert query.search(conn, "kangaroo wallaby", query.Filters(), 10) == []
+
+
+def test_substring_takes_a_quoted_phrase_as_one_piece(conn) -> None:
+    populate(
+        conn,
+        [session("claude:a"), session("claude:b")],
+        [
+            Node("claude:a", "a1", None, 0, "user", NOW, "the worktree relocation"),
+            Node("claude:b", "b1", None, 0, "user", NOW, "relocation of a worktree"),
+        ],
+    )
+    assert ids(query.search(conn, '"worktree relocation"', query.Filters(), 10)) == {"claude:a"}
+
+
+def test_substring_takes_punctuation_literally(conn) -> None:
+    populate(
+        conn,
+        [session("claude:posted"), session("claude:other")],
+        [
+            Node("claude:posted", "p1", None, 0, "assistant", NOW, f"Posted it: {URL}"),
+            Node("claude:other", "x1", None, 0, "assistant", NOW, "issues 379 elsewhere"),
+        ],
+    )
+    assert ids(query.search(conn, "issues/379", query.Filters(), 10)) == {"claude:posted"}
+
+
+def test_substring_puts_the_most_recent_match_first(conn) -> None:
+    populate(
+        conn,
+        [session("claude:old", ended_at=NOW - 10 * DAY), session("claude:new")],
+        [
+            Node("claude:old", "o1", None, 0, "user", NOW - 10 * DAY, "kangaroo " * 20),
+            Node("claude:new", "n1", None, 0, "user", NOW, "a kangaroo"),
+        ],
+    )
+    assert [h["id"] for h in query.search(conn, "kangaroo", query.Filters(), 10)] == [
+        "claude:new",
+        "claude:old",
+    ]
+
+
+def test_substring_does_not_search_tool_calls_or_attachments(conn) -> None:
+    populate(
+        conn,
+        [session("claude:a")],
+        [
+            Node("claude:a", "u1", None, 0, "user", NOW, "hello"),
+            Node("claude:a", "x1", "u1", 1, "attachment", NOW, "kangaroo"),
+        ],
+    )
+    assert query.search(conn, "kangaroo", query.Filters(), 10) == []
+
+
+def test_substring_respects_filters(conn) -> None:
+    corpus(conn)
+    assert query.search(conn, "relocation", query.Filters(project="temporal"), 10) == []
+
+
+def test_an_empty_query_matches_nothing(conn) -> None:
+    corpus(conn)
+    assert query.search(conn, "  ", query.Filters(), 10) == []
+    assert query.hits(conn, "", query.Filters(), 10) == []
+
+
+# --- hits: one row per turn ------------------------------------------------
+
+
+def turned(conn) -> None:
+    populate(
+        conn,
+        [session("claude:a", ended_at=NOW - DAY)],
+        [
+            Node("claude:a", "u1", None, 0, "user", NOW - 50, "first kangaroo question"),
+            Node("claude:a", "a1", "u1", 1, "assistant", NOW - 40, "a kangaroo answer"),
+            Node("claude:a", "a2", "a1", 2, "assistant", NOW - 30, "more about kangaroo"),
+            Node("claude:a", "u2", "a2", 3, "user", NOW - 20, "second question"),
+            Node("claude:a", "a3", "u2", 4, "assistant", NOW - 10, "kangaroo again"),
+        ],
+    )
+
+
+def test_hits_are_one_row_per_matching_turn(conn) -> None:
+    turned(conn)
+    hits = query.hits(conn, "kangaroo", query.Filters(), 10)
+    assert [(h["id"], h["turn"]) for h in hits] == [("claude:a", "u2"), ("claude:a", "u1")]
+
+
+def test_a_hit_carries_the_message_that_matched_as_its_point(conn) -> None:
+    turned(conn)
+    hits = query.hits(conn, "again", query.Filters(), 10)
+    assert [(h["turn"], h["point"], h["role"]) for h in hits] == [("u2", "a3", "assistant")]
+    assert hits[0]["snippet"] == "kangaroo again"
+
+
+def test_a_turn_shows_its_most_recent_matching_message(conn) -> None:
+    turned(conn)
+    first = query.hits(conn, "kangaroo", query.Filters(), 10)[1]
+    assert first["point"] == "a2"
+
+
+def test_hits_in_words_mode_are_one_row_per_turn_too(conn) -> None:
+    turned(conn)
+    hits = query.hits(conn, "kangaroo", query.Filters(), 10, match="words")
+    assert sorted(h["turn"] for h in hits) == ["u1", "u2"]
+
+
+def test_a_turn_a_fork_copied_is_found_once_in_the_later_session(conn) -> None:
+    """A fork is written as a copy of its parent's records, uuids and all."""
+    populate(
+        conn,
+        [session("claude:parent", ended_at=NOW - DAY), session("claude:fork")],
+        [
+            Node("claude:parent", "u1", None, 0, "user", NOW - DAY, "kangaroo"),
+            Node("claude:fork", "u1", None, 0, "user", NOW - DAY, "kangaroo"),
+            Node("claude:fork", "u2", "u1", 1, "user", NOW, "something new"),
+        ],
+    )
+    assert [h["id"] for h in query.hits(conn, "kangaroo", query.Filters(), 10)] == ["claude:fork"]
+
+
+def test_search_is_hits_gathered_into_their_sessions(conn) -> None:
+    turned(conn)
+    assert [h["id"] for h in query.search(conn, "kangaroo", query.Filters(), 10)] == ["claude:a"]

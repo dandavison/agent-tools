@@ -55,6 +55,12 @@ def indexed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return path
 
 
+@pytest.fixture(autouse=True)
+def nowhere(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Run from no project, so a search is not scoped to whatever repo the tests run in."""
+    monkeypatch.setattr(cli.wormhole, "project_at", lambda path: None)
+
+
 @pytest.fixture
 def run(capsys: pytest.CaptureFixture[str]):
     """Drive the real entry point, so exit codes are part of what is tested."""
@@ -215,6 +221,55 @@ def test_resuming_remotely_says_where_the_session_went(
 def test_query_filters_reach_the_index(indexed: Path, run) -> None:
     assert run("search", "relocating", "-p", "wormhole")[0] == 0
     assert run("search", "relocating", "-p", "temporal")[0] == cli.EXIT_NO_RESULTS
+
+
+def test_search_is_scoped_to_the_project_it_is_run_in(
+    indexed: Path, run, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(cli.wormhole, "project_at", lambda path: "temporal")
+    code, _, err = run("search", "relocating")
+    assert code == cli.EXIT_NO_RESULTS
+    assert "temporal" in err and "-A" in err
+
+
+def test_search_all_projects_widens_the_scope(
+    indexed: Path, run, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(cli.wormhole, "project_at", lambda path: "temporal")
+    assert run("search", "relocating", "-A")[0] == 0
+
+
+def test_a_project_given_overrides_the_one_run_in(
+    indexed: Path, run, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(cli.wormhole, "project_at", lambda path: "temporal")
+    assert run("search", "relocating", "-p", "wormhole")[0] == 0
+
+
+def test_search_matches_part_of_a_word(indexed: Path, run) -> None:
+    assert run("search", "relocat")[0] == 0
+
+
+def test_search_words_is_stemmed_word_search(indexed: Path, run) -> None:
+    assert run("search", "relocate", "--words")[0] == 0
+    assert run("search", "relocat", "--words")[0] == cli.EXIT_NO_RESULTS
+
+
+def test_search_turns_gives_each_turn_with_the_point_to_resume_at(indexed: Path, run) -> None:
+    _, out, _ = run("search", "reconciles", "--turns", "-q")
+    assert out.split() == [f"{ID}@a1"]
+
+
+def test_search_turns_rows_carry_the_turn_and_the_matching_text(indexed: Path, run) -> None:
+    _, out, _ = run("search", "reconciles", "--turns", "--json")
+    [row] = orjson.loads(out)
+    assert row["id"] == ID
+    assert row["at"] == f"{ID}@a1"
+    assert "reconciles" in row["snippet"]
+
+
+def test_search_without_a_query_outside_a_terminal_is_a_usage_error(indexed: Path, run) -> None:
+    assert run("search")[0] == cli.EXIT_USAGE
 
 
 def test_a_malformed_duration_is_a_usage_error(indexed: Path, run) -> None:
