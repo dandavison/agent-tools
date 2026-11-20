@@ -224,16 +224,16 @@ def filters(project, agent, since, min_context, source, recipe, any_source) -> q
 @main.command(
     epilog="""\b
 Examples
-  $ agent sessions search compaction                    # case-insensitive, and stemmed:
-                                                  # matches Compaction, compacted
-  $ agent sessions search "worktree relocation"         # both words, in any order
+  $ agent sessions search compaction                    # any message containing it
+  $ agent sessions search relocat worktree              # both, in one message, any order
   $ agent sessions search '"worktree relocation"'       # the exact phrase
-  $ agent sessions search 'nexus OR chasm'              # either
-  $ agent sessions search 'activity NOT workflow'       # one but not the other
-  $ agent sessions search 'reloc*'                      # prefix of the STEM: relocat*
-                                                  # would find nothing
+  $ agent sessions search issues/379                    # punctuation is literal
+  $ agent sessions search compaction -A                 # every project, not just this one
+  $ agent sessions search compaction --turns            # each matching turn, as ID@POINT
+  $ agent sessions search compaction --words           # stemmed, whole words:
+                                                  # matches Compaction, compacted
+  $ agent sessions search 'nexus OR chasm' --words      # either
   $ agent sessions search compaction -p temporal --since 2w
-  $ agent sessions search compaction --min-context 500k -n 5
   $ agent sessions search compaction -q | head -1       # bare id, to pipe
 """
 )
