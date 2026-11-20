@@ -48,7 +48,12 @@ and any unambiguous prefix will do — `agent sessions show 7daeb` is enough.
 
 - Every command prints the next one to run, with the id filled in. Follow it
   rather than spending a call on `--help`.
-- Matching is case-insensitive and stemmed: `relocate` finds "relocating".
+- `search` covers only the project of the directory it is run in, with its
+  tasks. Add `-A` for every project, or `-p` to name others.
+- Every word must occur in one message, as a case-insensitive substring.
+  `--words` gives stemmed word search instead: `relocate` finds "relocating".
+- `search --turns` lists each matching turn as `<id>@<point>`, which `cat`
+  and `resume` take.
 - Tool calls and their output are not indexed, so `search` matches what was
   said, not what was run. Use `agent sessions cat <id> --tools` to see commands.
 - Context size is the peak the session reached, not a sum of its turns.

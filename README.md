@@ -16,7 +16,7 @@ executable prompt scripts, and from the zsh prompt. Specific to my setup.
 | Gather everything on a topic from Slack, Notion, meetings and code | Tell an agent "gather-context on TOPIC" |
 | See what a recipe's context contains | `agent overview RECIPE.toml` |
 | Check a prepared session knows as much as an existing one | `q` in `agent new`, or `agent quiz RECIPE.toml` |
-| Find a past session | `agent sessions search "QUERY"`, then `agent sessions show ID --turns` |
+| Find a past session | `agent sessions search`, type, then Enter to resume (alt-Enter: at that turn) |
 
 Continue a live session while the task is the same and its context is well below the limit.
 Start a new one from the recipe when the purpose changes, the context is large or full of dead
