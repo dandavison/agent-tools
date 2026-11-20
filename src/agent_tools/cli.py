@@ -59,7 +59,7 @@ SCRIPTS = {
 
     \b
     agent exfiltrate [--print-prompt] "TOPIC, and optionally sessions and a target issue"
-    A prompt script. Never asks a session open in a terminal; reports it instead.
+    A prompt script. It asks each session through a headless fork of it.
     --print-prompt prints the procedure, for an agent to follow itself.""",
     "suggest-command": """Suggest a zsh command line that does what stdin describes.
 

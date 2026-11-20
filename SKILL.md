@@ -21,8 +21,12 @@ The full help of every command is at the end of this file, so you do not need `-
 - `agent ctx` prints a context as Markdown. It only reads.
 - `agent prepare-session` prepares a context recipe (below).
 - `agent overview RECIPE.toml` opens a page summarising a recipe's sources in the browser.
-- `agent sessions` finds and reads past sessions (below). `agent sessions resume` and
-  `agent sessions attend` start agents; run them only when asked.
+- `agent sessions` finds and reads past sessions (below). `agent sessions resume` starts an
+  agent; run it only when asked.
+- To ask a past session a question, run a headless fork of it (below).
+
+Never use `agent sessions issue`, `agent sessions attend` or `agent sessions serve --attend`.
+They are an experiment of Dan's, for his own use only.
 
 Never run `agent`, `agent start`, `agent new`, `agent quiz`, `agent with-input` or
 `agent from-issues`. They start interactive sessions, which the user starts. Give the user
@@ -121,6 +125,21 @@ sessions and finds, reads and resumes them.
 - `agent sessions tree <id>` records a fork of a fork against the wrong parent. The genealogy
   page builds trees from shared turns and is right.
 
+## Asking a past session
+
+Run a headless fork from the session's last turn, from the session's project directory:
+
+    claude -p --model MODEL --resume SESSION_ID --fork-session --output-format json < prompt.md
+
+- The fork's answer is in the JSON's `result` field.
+- The original session is not changed, so this is safe even when the session is open in a
+  terminal.
+- `MODEL` is the model the session used. It is the last `"model"` value in its transcript,
+  `~/.claude/projects/*/SESSION_ID.jsonl`.
+- Keep the session's context plus the prompt well below the model's context window, so the
+  fork does not compact. `agent sessions show ID` gives the context size.
+- Forks of independent sessions can run in parallel.
+
 ## Log repo
 
 I store notes / AI agent discussions / plans etc in the github issues of temporalio/dandavison-log.
@@ -133,8 +152,7 @@ etc regarding a certain topic and post it to issue(s) in my log repo.
 
 Run `agent exfiltrate --print-prompt "<my words: the topic, and any sessions or target issue I
 named>"` and follow the procedure it prints, ending with its report. If I ask for it in a
-subagent, give the subagent that command. It never asks a session that is open in a terminal,
-because that would close my pane; it lists those with a prompt for me to paste into them.
+subagent, give the subagent that command.
 
 With a target issue, everything goes to that issue, whatever the sessions posted to before.
 Without one, each session writes to the issues it has been posting to on the topic, or to a new
@@ -251,7 +269,7 @@ Commands:
     Get the sessions that discussed a topic to write what they know into log issues.
 
     agent exfiltrate [--print-prompt] "TOPIC, and optionally sessions and a target issue"
-    A prompt script. Never asks a session open in a terminal; reports it instead.
+    A prompt script. It asks each session through a headless fork of it.
     --print-prompt prints the procedure, for an agent to follow itself.
 
   from-issues
@@ -351,16 +369,6 @@ $ agent sessions agent --model anthropic/claude-opus-5
 $ agent sessions agent "pick up the compaction work"      # your own first task
 ```
 
-### `agent sessions attend`
-
-Answer prompts left on the control channel, until interrupted.
-
-- `--interval` — Seconds between polls. A poll that finds nothing costs no rate limit.
-- `--once` — One pass, rather than staying up.
-- `--verbose` — Say something on every poll, not just events.
-- `--reset` — Clear the breaker and say what tripped it.
-- `--no-limits` — Disable the breaker, spend ceilings, rate, resubmission and staleness checks.
-
 ### `agent sessions cat ID[@POINT]`
 
 Print a session as markdown, read from the transcript itself.
@@ -389,14 +397,6 @@ Take a session out of the index, and its transcript out of the agent's reach.
 ```
 $ agent sessions forget claude:7e90a7c6       # by the id Claude prints as it exits
 $ agent sessions forget 7e90a7c6              # or any unambiguous prefix of it
-```
-
-### `agent sessions issue ID`
-
-Put a session on the control channel, so it can be carried on from anywhere.
-
-```
-$ agent sessions issue claude:7e90a7c6      # reach it from a phone
 ```
 
 ### `agent sessions latest`
@@ -476,7 +476,6 @@ Serve the index in a browser, where a link is enough to resume.
 - `--port` — Which port to listen on.
 - `--host` — Which address to bind.
 - `--lan` — Serve to the rest of the network, for a phone.
-- `--attend` — Answer the control channel too.
 - `--verbose` — Say something on every poll, not just events.
 - `--open` — Open a browser at it.
 - `--reload` — Restart when the source changes.

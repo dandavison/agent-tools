@@ -72,14 +72,22 @@ def generate(command: click.Group | None = None) -> str:
     return "\n".join(lines).rstrip() + "\n"
 
 
-def commands(command: click.Group, prefix: str) -> list[str]:
-    """Each subcommand of `command`, invoked as `prefix`."""
+def commands(
+    command: click.Group, prefix: str, exclude: frozenset[str] = frozenset()
+) -> list[str]:
+    """Each subcommand of `command`, invoked as `prefix`, except those in `exclude`.
+
+    `exclude` holds command names and option parameter names; an excluded option is left
+    out of every command's option list.
+    """
     lines = []
     for name, sub in sorted(command.commands.items()):
+        if name in exclude:
+            continue
         lines.append(f"### `{' '.join([prefix, name, *_arguments(sub)])}`")
         lines.append("")
         lines.append(_summary(sub))
-        if options := _options(sub):
+        if options := _options(sub, exclude):
             lines.append("")
             lines += options
         if examples := _examples(sub):
@@ -123,10 +131,14 @@ def _summary(command: click.Command) -> str:
 UNIVERSAL = {"help", "fmt", "as_json", "quiet"}
 
 
-def _options(command: click.Command) -> list[str]:
+def _options(command: click.Command, exclude: frozenset[str] = frozenset()) -> list[str]:
     lines = []
     for param in command.params:
-        if not isinstance(param, click.Option) or param.name in UNIVERSAL:
+        if (
+            not isinstance(param, click.Option)
+            or param.name in UNIVERSAL
+            or param.name in exclude
+        ):
             continue
         flags = ", ".join(param.opts)
         lines.append(f"- `{flags}` — {param.help or ''}".rstrip(" —"))

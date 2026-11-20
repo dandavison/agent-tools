@@ -25,5 +25,12 @@ def test_reference_has_every_agent_and_agent_sessions_command() -> None:
         "sessions",
     ]:
         assert f"\n  {command}\n" in text, command
-    for command in ["search", "show", "cat", "tree", "resume", "attend", "serve"]:
+    for command in ["search", "show", "cat", "tree", "resume", "serve"]:
         assert f"### `agent sessions {command}" in text, command
+
+
+def test_reference_leaves_out_the_control_channel() -> None:
+    text = reference()
+    for command in ["issue", "attend"]:
+        assert f"### `agent sessions {command}" not in text, command
+    assert "--attend" not in text

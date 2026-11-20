@@ -30,21 +30,20 @@ give the topic, and may name sessions, and may name a target issue.
 
 # Asking a session
 
-Post the prompt as a comment on the session's control issue (`agent sessions issue ID` creates
-it and prints it) and run `agent sessions attend --once`, which runs the turn headless and posts
-the answer there.
+Run a headless fork from the session's last turn, from the session's project directory, with the
+prompt on stdin:
 
-- Never ask a session that is open in a terminal: attend would stop that process and close
-  Dan's pane. A session is open if a file in ~/.claude/sessions/*.json has its id as
-  `sessionId` and its `pid` is alive (`ps -p PID`). List such sessions in the report, with the
-  prompt for Dan to paste into them himself.
-- A GitHub comment holds at most 65,536 characters. When the inline issues are longer, split
-  the prompt into numbered parts, one comment each, and say in every part but the last: reply
-  only "received". Each part is a separate turn.
+    claude -p --model MODEL --resume SESSION_ID --fork-session --output-format json < prompt.md
+
+- The fork's answer is in the JSON's `result` field.
+- The original session is not changed, so this is safe even when the session is open in a
+  terminal.
+- `MODEL` is the model the session used: the last `"model"` value in its transcript,
+  `~/.claude/projects/*/SESSION_ID.jsonl`.
 - Do not push a session into compaction: its context plus the inline material must stay well
   below its model's context window (`agent sessions show ID` gives its context size).
-- Attend refuses prompts older than ten minutes, and has hourly and daily spending limits. If
-  it refuses, or `~/.agent-sessions/tripped` exists, stop and report; never clear the breaker.
+- If a fork fails, stop and report. Never fall back to writing the comment yourself from the
+  transcript.
 
 # Report
 
@@ -53,4 +52,3 @@ End with a short report for Dan:
 - The issues, with links, and any you opened.
 - Each session asked: whether it had anything new, and the links to the comments it posted.
 - Sessions skipped, and why.
-- Sessions open in a terminal, each with the prompt for Dan to paste.

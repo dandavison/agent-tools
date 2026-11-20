@@ -15,11 +15,18 @@ MARKER = (
 )
 
 
+# The control channel (`issue`, `attend`, `serve --attend`) was Dan's experiment for carrying a
+# session on from his phone. Agents must not use it, so the skill does not describe it.
+EXCLUDED = frozenset({"issue", "attend", "attending_too"})
+
+
 def reference() -> str:
     ctx = click.Context(
         cli, info_name="agent", terminal_width=100, max_content_width=100
     )
-    sessions = agent_sessions.skill.commands(agent_sessions.cli.main, "agent sessions")
+    sessions = agent_sessions.skill.commands(
+        agent_sessions.cli.main, "agent sessions", EXCLUDED
+    )
     lines = [
         "",
         "## `agent` commands",
