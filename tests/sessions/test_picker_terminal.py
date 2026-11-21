@@ -130,7 +130,8 @@ def start(tmp_path: Path) -> Iterator:
     started: list[Picker] = []
 
     def starting(**env: str) -> Picker:
-        started.append(Picker(tmp_path, env))
+        """Showing sessions not running too, which most tests are about, unless told otherwise."""
+        started.append(Picker(tmp_path, {"PICKER_TOGGLES": '{"others": "shown"}'} | env))
         return started[-1]
 
     yield starting
@@ -260,9 +261,9 @@ def test_a_change_to_its_code_restarts_the_picker_as_it_was(start, tmp_path: Pat
     watched = tmp_path / "code.py"
     watched.write_text("")
     picker = start(PICKER_WATCH=str(watched), PICKER_REFRESH="0.3")
-    picker.key("M-w")
+    picker.key("M-p")
     picker.type("newer")
-    picker.until(lambda: picker.screen().rstrip().endswith("p"), "work turned off")
+    picker.until(lambda: picker.screen().rstrip().endswith("p others"), "personal only")
     later = time.time() + 60
     os.utime(watched, (later, later))
     starts = tmp_path / "starts"
@@ -270,17 +271,33 @@ def test_a_change_to_its_code_restarts_the_picker_as_it_was(start, tmp_path: Pat
     picker.until(lambda: "the newer question" in picker.screen(), "the rows")
     screen = picker.screen()
     assert "> newer" in screen
-    assert screen.rstrip().endswith("p")
+    assert screen.rstrip().endswith("p others")
     assert "the older question" not in screen
 
 
-def test_alt_p_and_alt_w_turn_the_accounts_on_and_off(start) -> None:
+def test_alt_p_alt_w_and_alt_a_choose_the_accounts(start) -> None:
     picker = start()
     picker.key("M-w")
-    picker.until(lambda: picker.screen().rstrip().endswith("p"), "w gone from the mode line")
-    assert "the older question" not in picker.screen()
+    picker.until(lambda: picker.screen().rstrip().endswith(" w others"), "work only")
+    assert "the older question" in picker.screen()
+    assert "the newer question" not in picker.screen()
     picker.key("M-p")
-    picker.until(lambda: not picker.screen().rstrip().endswith(("p", "w")), "both gone")
-    picker.key("M-w")
-    picker.until(lambda: picker.screen().rstrip().endswith("w"), "w back")
-    assert "the older question" in picker.screen() and "the newer question" not in picker.screen()
+    picker.until(lambda: picker.screen().rstrip().endswith(" p others"), "personal only")
+    assert "the older question" not in picker.screen()
+    picker.key("M-a")
+    picker.until(lambda: picker.screen().rstrip().endswith("p w others"), "both")
+    assert "the older question" in picker.screen() and "the newer question" in picker.screen()
+
+
+def test_only_running_sessions_are_shown_until_alt_comma(start, tmp_path: Path) -> None:
+    sessions = tmp_path / "personal" / "sessions"
+    sessions.mkdir()
+    registration = {"pid": os.getpid(), "sessionId": native(2), "status": "idle"}
+    (sessions / "1.json").write_bytes(orjson.dumps(registration))
+    picker = start(PICKER_TOGGLES="{}")
+    assert "the newer question" in picker.screen()
+    assert "the older question" not in picker.screen()
+    assert picker.screen().rstrip().endswith("p w")
+    picker.key("M-,")
+    picker.until(lambda: "the older question" in picker.screen(), "the others")
+    assert picker.screen().rstrip().endswith("p w others")

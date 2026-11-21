@@ -53,7 +53,7 @@ def conn(tmp_path: Path):
     return conn
 
 
-STATE = {"scope": "", "personal": "on", "work": "on", "match": "substring"}
+STATE = {"scope": "", "accounts": "both", "match": "substring"}
 
 PLAIN = re.compile(r"\x1b\[[0-9;]*m")
 
@@ -93,12 +93,8 @@ def test_scope_narrows_to_a_project(conn) -> None:
 
 
 def test_accounts_narrow_to_one(conn) -> None:
-    assert [r[1] for r in rows(conn, "worktrees", work="off")] == ["claude-personal:p1"]
-    assert [r[1] for r in rows(conn, "worktrees", personal="off")] == ["claude:w1"]
-
-
-def test_no_account_finds_nothing(conn) -> None:
-    assert rows(conn, "worktrees", personal="off", work="off") == []
+    assert [r[1] for r in rows(conn, "worktrees", accounts="personal")] == ["claude-personal:p1"]
+    assert [r[1] for r in rows(conn, "worktrees", accounts="work")] == ["claude:w1"]
 
 
 def test_the_account_is_shown(conn) -> None:
@@ -169,10 +165,11 @@ def test_outside_a_project_there_is_no_project_to_limit_to() -> None:
     assert "alt-." not in bound(picker.build(here=None).fzf_args())
 
 
-def test_accounts_and_matching_are_toggles() -> None:
+def test_accounts_are_chosen_by_key_and_matching_is_toggled() -> None:
     keys = bound(picker.build(here=None).fzf_args())
-    assert "_toggle personal" in keys["alt-p"]
-    assert "_toggle work" in keys["alt-w"]
+    assert keys["alt-p"].endswith("_toggle accounts personal)")
+    assert keys["alt-w"].endswith("_toggle accounts work)")
+    assert keys["alt-a"].endswith("_toggle accounts both)")
     assert "_toggle match" in keys["alt-m"]
 
 
@@ -202,19 +199,20 @@ def recent(monkeypatch: pytest.MonkeyPatch) -> list[list[str]]:
     """The agents each read asked for, with the reads answered from memory."""
     asked: list[list[str]] = []
 
-    def read(agents: list[str], n: int) -> list[latest.Latest]:
+    def read(agents: list[str], n: int, running_only: bool = False) -> list[latest.Latest]:
         asked.append(agents)
-        return [
+        sessions = [
             found("claude:w1", "claude", running="idle", last="It reconciles\nworktrees."),
             found("claude-personal:p1", "claude-personal"),
         ]
+        return [f for f in sessions if f.running or not running_only]
 
     monkeypatch.setattr(picker.latest, "latest", read)
     monkeypatch.setattr(picker.resume, "url", lambda session, running: f"go {session['id']}")
     return asked
 
 
-LATEST = {"personal": "on", "work": "on"}
+LATEST = {"accounts": "both", "others": "shown"}
 
 
 def test_a_latest_row_is_the_session_and_what_is_shown(recent) -> None:
@@ -230,15 +228,22 @@ def test_a_running_session_says_so(recent) -> None:
     assert "● idle" in shown[0] and "●" not in shown[1]
 
 
-def test_latest_reads_the_accounts_that_are_on(recent) -> None:
+def test_latest_reads_the_accounts_chosen(recent) -> None:
     picker.latest_rows(LATEST, 30)
-    picker.latest_rows(LATEST | {"work": "off"}, 30)
-    assert recent == [["claude-personal", "claude"], ["claude-personal"]]
+    picker.latest_rows(LATEST | {"accounts": "personal"}, 30)
+    picker.latest_rows(LATEST | {"accounts": "work"}, 30)
+    assert recent == [["claude-personal", "claude"], ["claude-personal"], ["claude"]]
 
 
-def test_latest_with_no_account_reads_nothing(recent) -> None:
-    assert picker.latest_rows({"personal": "off", "work": "off"}, 30) == []
-    assert recent == []
+def test_latest_shows_only_running_sessions_unless_others_are_shown(recent) -> None:
+    hidden = picker.latest_rows(LATEST | {"others": "hidden"}, 30)
+    assert [r.split("\t")[0] for r in hidden] == ["claude:w1"]
+
+
+def test_latest_starts_with_only_running_sessions_and_alt_comma_shows_others() -> None:
+    args = picker.latest_app().fzf_args()
+    assert args[args.index("--footer") + 1] == "p w"
+    assert bound(args)["alt-,"].endswith("_toggle others)")
 
 
 def test_latest_is_filtered_by_fzf_not_rerun() -> None:
@@ -246,11 +251,11 @@ def test_latest_is_filtered_by_fzf_not_rerun() -> None:
     assert "--disabled" not in args and "change" not in bound(args)
 
 
-def test_latest_mode_line_and_account_toggles_are_those_of_search() -> None:
-    args = picker.latest_app().fzf_args()
-    assert args[args.index("--footer") + 1] == "p w"
-    assert "_toggle personal" in bound(args)["alt-p"]
-    assert "_toggle work" in bound(args)["alt-w"]
+def test_latest_account_keys_are_those_of_search() -> None:
+    keys = bound(picker.latest_app().fzf_args())
+    assert keys["alt-p"].endswith("_toggle accounts personal)")
+    assert keys["alt-w"].endswith("_toggle accounts work)")
+    assert keys["alt-a"].endswith("_toggle accounts both)")
 
 
 def test_latest_closes_and_transfers_then_reloads() -> None:
@@ -276,7 +281,7 @@ def test_previews_are_rendered_by_mdcat() -> None:
 def test_an_idle_session_stands_out_from_a_busy_one(
     recent, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    def read(agents: list[str], n: int) -> list[latest.Latest]:
+    def read(agents: list[str], n: int, running_only: bool = False) -> list[latest.Latest]:
         return [
             found("claude:w1", "claude", running="idle"),
             found("claude:w2", "claude", running="busy"),

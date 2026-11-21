@@ -11,12 +11,14 @@ picker starts sees the same fixtures. Configured by the environment:
   PICKER_REFRESH   seconds between the picker's checks for changed rows
   PICKER_PROJECT   the working tree of the one project wormhole knows, if any
   PICKER_WATCH     a file whose change restarts the picker, in place of its code
+  PICKER_TOGGLES   the picker's toggles to start with, as JSON
 
 Each time the picker itself starts it adds a line to PICKER_HOME/starts.
 
 WORMHOLE_PORT points the picker at a stand-in for wormhole.
 """
 
+import json
 import os
 import sys
 import time
@@ -39,9 +41,9 @@ picker.LATEST_REFRESH = float(os.environ.get("PICKER_REFRESH", picker.LATEST_REF
 if delay := float(os.environ.get("PICKER_DELAY", "0")):
     read = latest.latest
 
-    def slowly(agents: list[str], n: int) -> list[latest.Latest]:
+    def slowly(agents: list[str], n: int, running_only: bool = False) -> list[latest.Latest]:
         time.sleep(delay)
-        return read(agents, n)
+        return read(agents, n, running_only)
 
     latest.latest = slowly
 
@@ -53,4 +55,4 @@ if sys.argv[1:]:
     sys.exit(0 if app.dispatch(sys.argv[1:]) else 2)
 with (home / "starts").open("a") as starts:
     starts.write("started\n")
-sys.exit(app.run("", {}))
+sys.exit(app.run("", json.loads(os.environ.get("PICKER_TOGGLES", "{}"))))

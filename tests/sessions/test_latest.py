@@ -14,7 +14,7 @@ import orjson
 import pytest
 from conftest import assistant, text_block, tool_use, user
 
-from agent_sessions import cli, db, index, web, wormhole
+from agent_sessions import cli, db, index, latest, web, wormhole
 from agent_sessions.models import Running
 from agent_sessions.sources.claude import ClaudeSource, encode
 
@@ -311,3 +311,15 @@ def test_a_running_session_is_not_sent_to(
     assert cli.run(["send", f"claude:{native(6)}", "hi"]) == cli.EXIT_USAGE
     assert "running" in capsys.readouterr().err
     assert calls == []
+
+
+def test_running_only_finds_a_running_session_however_long_ago_it_was_active(
+    accounts: dict[str, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An idle session can sit for days behind many that have since finished."""
+    monkeypatch.setattr(
+        index.SOURCES["claude"], "live", lambda: {native(0): Running(pid=42, status="idle")}
+    )
+    found = latest.latest(["claude"], 3, running_only=True)
+    assert [f.session["native_id"] for f in found] == [native(0)]
+    assert found[0].running == "idle"
