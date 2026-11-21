@@ -7,8 +7,8 @@ from pathlib import Path
 
 import pytest
 
-from agent_sessions import db, picker, query
-from agent_sessions.models import Node, Session
+from agent_sessions import db, latest, picker, query
+from agent_sessions.models import Node, Said, Session
 
 NOW = 1_785_000_000
 SESSIONS = f"{shlex.quote(sys.executable)} -m agent_sessions.cli"
@@ -167,3 +167,83 @@ def test_the_index_is_brought_up_to_date_while_searching() -> None:
 def test_typing_does_not_lose_line_editing_keys() -> None:
     keys = bound(picker.build(here="wormhole").fzf_args())
     assert not {"ctrl-a", "ctrl-e", "ctrl-w", "ctrl-u", "ctrl-f", "ctrl-b"} & set(keys)
+
+
+# --- latest: the sessions most recently active --------------------------------
+
+
+def found(id: str, agent: str, running: str = "", last: str = "done") -> latest.Latest:
+    return latest.Latest(
+        session={"id": id, "agent": agent, "project": "wormhole", "title": f"title of {id}"},
+        active_at=NOW,
+        running=running,
+        tail=[Said("assistant", last)],
+    )
+
+
+@pytest.fixture
+def recent(monkeypatch: pytest.MonkeyPatch) -> list[list[str]]:
+    """The agents each read asked for, with the reads answered from memory."""
+    asked: list[list[str]] = []
+
+    def read(agents: list[str], n: int) -> list[latest.Latest]:
+        asked.append(agents)
+        return [
+            found("claude:w1", "claude", running="idle", last="It reconciles\nworktrees."),
+            found("claude-personal:p1", "claude-personal"),
+        ]
+
+    monkeypatch.setattr(picker.latest, "latest", read)
+    return asked
+
+
+LATEST = {"personal": "on", "work": "on"}
+
+
+def test_a_latest_row_is_the_session_and_what_is_shown(recent) -> None:
+    first = picker.latest_rows(LATEST, 30)[0].split("\t")
+    assert first[:2] == ["claude:w1", "claude:w1"]
+    shown = PLAIN.sub("", first[2])
+    assert "wormhole" in shown and "title of claude:w1" in shown
+    assert "It reconciles worktrees." in shown
+
+
+def test_a_running_session_says_so(recent) -> None:
+    shown = [PLAIN.sub("", r.split("\t")[2]) for r in picker.latest_rows(LATEST, 30)]
+    assert "● idle" in shown[0] and "●" not in shown[1]
+
+
+def test_latest_reads_the_accounts_that_are_on(recent) -> None:
+    picker.latest_rows(LATEST, 30)
+    picker.latest_rows(LATEST | {"work": "off"}, 30)
+    assert recent == [["claude-personal", "claude"], ["claude-personal"]]
+
+
+def test_latest_with_no_account_reads_nothing(recent) -> None:
+    assert picker.latest_rows({"personal": "off", "work": "off"}, 30) == []
+    assert recent == []
+
+
+def test_latest_is_filtered_by_fzf_not_rerun() -> None:
+    args = picker.latest_app().fzf_args()
+    assert "--disabled" not in args and "change" not in bound(args)
+
+
+def test_latest_mode_line_and_account_toggles_are_those_of_search() -> None:
+    args = picker.latest_app().fzf_args()
+    assert args[args.index("--footer") + 1] == "p w"
+    assert "_toggle personal" in bound(args)["alt-p"]
+    assert "_toggle work" in bound(args)["alt-w"]
+
+
+def test_latest_enter_resumes_the_session() -> None:
+    assert bound(picker.latest_app().fzf_args())["enter"] == f"become({SESSIONS} resume {{1}})"
+
+
+def test_latest_closes_and_transfers_then_reloads() -> None:
+    app = picker.latest_app()
+    keys = bound(app.fzf_args())
+    assert f"{SESSIONS} close {{1}}" in keys["alt-x"]
+    assert f"{SESSIONS} transfer {{1}}" in keys["alt-t"]
+    assert keys["alt-x"].endswith(app.reload_action())
+    assert keys["alt-t"].endswith(app.reload_action())

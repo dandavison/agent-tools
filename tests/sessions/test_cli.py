@@ -303,6 +303,28 @@ def test_the_picker_starts_with_every_project_and_knows_the_one_run_in(
     ]
 
 
+@pytest.fixture
+def picked_latest(monkeypatch: pytest.MonkeyPatch) -> list[dict]:
+    calls: list[dict] = []
+    monkeypatch.setattr(cli, "_at_terminal", lambda: True)
+    monkeypatch.setattr(cli.picker, "run_latest", lambda **kw: calls.append(kw) or 0)
+    return calls
+
+
+def test_latest_at_a_terminal_opens_the_picker(run, picked_latest: list[dict]) -> None:
+    assert run("latest")[0] == 0
+    assert run("latest", "--account", "work")[0] == 0
+    assert [c["agent"] for c in picked_latest] == [None, "claude"]
+
+
+def test_latest_asked_for_a_format_lists_rather_than_picks(
+    run, picked_latest: list[dict], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(cli.latest, "latest", lambda agents, n: [])
+    run("latest", "--json")
+    assert picked_latest == []
+
+
 def test_asking_for_a_format_lists_rather_than_picks(
     indexed: Path, run, picked: list[dict]
 ) -> None:
