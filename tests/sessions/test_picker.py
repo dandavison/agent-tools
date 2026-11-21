@@ -102,7 +102,7 @@ def test_no_account_finds_nothing(conn) -> None:
 
 def test_the_account_is_shown(conn) -> None:
     shown = [PLAIN.sub("", r[-1]) for r in rows(conn, "worktrees")]
-    assert shown[0].startswith("work") and shown[1].startswith("pers")
+    assert shown[0].startswith("w ") and shown[1].startswith("p ")
 
 
 def test_word_matching_is_stemmed(conn) -> None:
