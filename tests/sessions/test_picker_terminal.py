@@ -9,11 +9,14 @@ import os
 import shutil
 import subprocess
 import sys
+import threading
 import time
 from collections.abc import Iterator
 from datetime import UTC, datetime
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from typing import Any
+from urllib.parse import parse_qs, urlparse
 
 import orjson
 import pytest
@@ -202,3 +205,51 @@ def test_esc_while_writing_a_message_sends_nothing_and_goes_back(start) -> None:
     picker.key("Enter")
     picker.until(picker.asked, "resume")
     assert [command[0] for command in picker.asked()] == ["resume"]
+
+
+@pytest.fixture
+def wormhole() -> Iterator[tuple[str, list[dict[str, str]]]]:
+    """A stand-in for wormhole that records what it is asked to run in a terminal."""
+    asked: list[dict[str, str]] = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_POST(self) -> None:
+            url = urlparse(self.path)
+            if url.path == "/terminal/run":
+                asked.append({k: v[0] for k, v in parse_qs(url.query).items()})
+            self.send_response(200)
+            self.end_headers()
+
+        def log_message(self, *args: object) -> None:
+            pass
+
+    server = HTTPServer(("localhost", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    yield str(server.server_address[1]), asked
+    server.shutdown()
+
+
+def test_enter_asks_wormhole_to_start_a_session_not_running(
+    start, wormhole, tmp_path: Path
+) -> None:
+    port, asked = wormhole
+    picker = start(PICKER_PROJECT=str(tmp_path / "src" / "wormhole"), WORMHOLE_PORT=port)
+    picker.key("Enter")
+    picker.until(lambda: asked, "a request to wormhole")
+    [request] = asked
+    assert request["project"] == "wormhole"
+    assert request["cmd"].endswith(f"claude -r {native(2)}")
+    assert "pid" not in request
+    assert picker.asked() == []
+
+
+def test_enter_asks_wormhole_to_focus_a_running_session(start, wormhole, tmp_path: Path) -> None:
+    sessions = tmp_path / "personal" / "sessions"
+    sessions.mkdir()
+    registration = {"pid": os.getpid(), "sessionId": native(2), "status": "idle"}
+    (sessions / "1.json").write_bytes(orjson.dumps(registration))
+    port, asked = wormhole
+    picker = start(PICKER_PROJECT=str(tmp_path / "src" / "wormhole"), WORMHOLE_PORT=port)
+    picker.key("Enter")
+    picker.until(lambda: asked, "a request to wormhole")
+    assert asked[0]["pid"] == str(os.getpid())

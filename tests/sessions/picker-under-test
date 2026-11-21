@@ -9,6 +9,9 @@ picker starts sees the same fixtures. Configured by the environment:
   PICKER_DELAY     seconds that reading the latest sessions takes, standing in
                    for a large number of transcripts
   PICKER_REFRESH   seconds between the picker's checks for changed rows
+  PICKER_PROJECT   the working tree of the one project wormhole knows, if any
+
+WORMHOLE_PORT points the picker at a stand-in for wormhole.
 """
 
 import os
@@ -23,7 +26,10 @@ home = Path(os.environ["PICKER_HOME"])
 db.DB_PATH = home / "index.db"
 index.SOURCES["claude"] = ClaudeSource(home / "work" / "projects", "claude")
 index.SOURCES["claude-personal"] = ClaudeSource(home / "personal" / "projects", "claude-personal")
-wormhole.worktrees = lambda: []
+project = os.environ.get("PICKER_PROJECT")
+wormhole.worktrees = lambda: (
+    [wormhole.Worktree("wormhole", project, repo="wormhole")] if project else []
+)
 picker.SESSIONS = os.environ["PICKER_SESSIONS"]
 picker.LATEST_REFRESH = float(os.environ.get("PICKER_REFRESH", picker.LATEST_REFRESH))
 
