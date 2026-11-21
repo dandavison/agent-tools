@@ -331,10 +331,16 @@ def _role(node: dict[str, Any]) -> str:
 
 
 def _text(node: dict[str, Any]) -> str:
-    """Prose only. Tool calls, results and interruptions are not things anyone typed."""
+    """Prose only. Tool calls, results and interruptions are not things anyone typed.
+
+    Nor is a user message Claude Code sent itself (`promptSource: "system"`),
+    such as the notification that a background task has finished.
+    """
     if node.get("type") not in ("user", "assistant"):
         return ""
     if node.get("isMeta") or node.get("interruptedMessageId"):
+        return ""
+    if node.get("promptSource") == "system":
         return ""
     content = node.get("message", {}).get("content")
     if isinstance(content, str):
