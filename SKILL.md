@@ -406,6 +406,7 @@ List the sessions most recently active, with the last thing said in each.
 
 - `--account` — Which Claude account's sessions.
 - `-n, --limit` — How many.
+- `--window` — Switch to the picker's own tmux window, opening it if need be; from it, back again.
 
 ### `agent sessions ls`
 

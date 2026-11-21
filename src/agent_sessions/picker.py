@@ -19,6 +19,7 @@ import os
 import re
 import shlex
 import sqlite3
+import subprocess
 import sys
 from dataclasses import asdict, replace
 
@@ -153,6 +154,59 @@ def _deferred(action: str) -> str:
     the echoed action.
     """
     return shlex.quote(action).replace("{", "\\{")
+
+
+# The latest picker's tmux window, found by a window option rather than its name.
+WINDOW = "sessions"
+MARK = "@agent-sessions"
+
+
+def window(command: str | None = None) -> None:
+    """Switch to the latest picker's tmux window, opening it if need be; from it, back again.
+
+    The picker keeps running in its window while you are elsewhere, so coming
+    back finds it as it was left. `command` runs the picker in a new window, by
+    default under an interactive shell so that the picker gets the environment
+    a terminal would, FZF_DEFAULT_OPTS among it.
+    """
+    session = _tmux("display-message", "-p", "#{session_id}")
+    windows = [
+        line.split("\t")
+        for line in _tmux(
+            "list-windows", "-t", session, "-F", f"#{{window_id}}\t#{{{MARK}}}\t#{{window_active}}"
+        ).splitlines()
+    ]
+    found = next(((id, active) for id, mark, active in windows if mark == "latest"), None)
+    if found and found[1] == "1":
+        _tmux("last-window", "-t", session)
+    elif found:
+        _tmux("select-window", "-t", found[0])
+    else:
+        shell = os.environ.get("SHELL", "zsh")
+        opened = _tmux(
+            "new-window",
+            "-P",
+            "-F",
+            "#{window_id}",
+            "-t",
+            session,
+            "-n",
+            WINDOW,
+            command or f"{shell} -ic {shlex.quote(f'{SESSIONS} latest')}",
+        )
+        _tmux("set-option", "-w", "-t", opened, MARK, "latest")
+
+
+def _tmux(*args: str) -> str:
+    socket = os.environ.get("AGENT_SESSIONS_TMUX_SOCKET")
+    done = subprocess.run(
+        ["tmux", *(["-L", socket] if socket else []), *args],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=10,
+    )
+    return done.stdout.strip()
 
 
 def run_latest(agent: str | None) -> int:

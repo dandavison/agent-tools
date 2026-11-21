@@ -388,8 +388,15 @@ def list_sessions(
     help="Which Claude account's sessions.",
 )
 @click.option("-n", "--limit", default=latest.SHOWN, show_default=True, help="How many.")
+@click.option(
+    "--window",
+    is_flag=True,
+    help="Switch to the picker's own tmux window, opening it if need be; from it, back again.",
+)
 @format_option
-def latest_sessions(account: str, limit: int, fmt: str | None, as_json: bool, quiet: bool) -> None:
+def latest_sessions(
+    account: str, limit: int, window: bool, fmt: str | None, as_json: bool, quiet: bool
+) -> None:
     """List the sessions most recently active, with the last thing said in each.
 
     Read from the transcripts, not the index, so a session still running is
@@ -401,6 +408,9 @@ def latest_sessions(account: str, limit: int, fmt: str | None, as_json: bool, qu
     and w on the bottom line), ctrl-r rereads the transcripts, alt-h lists the
     keys.
     """
+    if window:
+        picker.window()
+        return
     out = renderer(fmt, as_json, quiet)
     if not (fmt or as_json or quiet) and _at_terminal():
         code = picker.run_latest(agent=None if account == "all" else latest.ACCOUNTS[account])
