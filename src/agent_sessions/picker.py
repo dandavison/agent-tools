@@ -24,7 +24,7 @@ from dataclasses import asdict, replace
 
 from fzfui import Config, Live
 
-from agent_sessions import db, display, latest, query
+from agent_sessions import db, display, index, latest, query
 
 SESSIONS = f"{shlex.quote(sys.executable)} -m agent_sessions.cli"
 
@@ -132,11 +132,18 @@ def run(
 
 
 def rows(
-    conn: sqlite3.Connection, text: str, state: dict[str, str], fixed: query.Filters, limit: int
+    conn: sqlite3.Connection,
+    text: str,
+    state: dict[str, str],
+    fixed: query.Filters,
+    limit: int,
+    running: dict[str, str] | None = None,
 ) -> list[str]:
     """fzf's lines for a query: `ID@POINT`, `ID` and what is shown, tab-separated.
 
     An empty query lists the most recent sessions, whose rows have no point.
+    `running` is each running session's status by id, read from the agents if
+    not given.
     """
     accounts = _accounts(state)
     if not accounts:
@@ -146,8 +153,12 @@ def rows(
         project=state.get("scope") or fixed.project,
         agent=accounts[0] if len(accounts) == 1 else None,
     )
+    status = _running(accounts) if running is None else running
     if not text.strip():
-        return [_row(s, s["id"], "", []) for s in query.recent(conn, filters, "recent", limit)]
+        return [
+            _row(s, s["id"], status.get(s["id"], ""), "", [])
+            for s in query.recent(conn, filters, "recent", limit)
+        ]
     match = state.get("match", "substring")
     try:
         hits = query.hits(conn, text, filters, limit, match=match)
@@ -156,7 +167,13 @@ def rows(
         return []
     needles = highlighted(text)
     return [
-        _row(h, f"{h['id']}@{h['point']}", display.snippet(h["snippet"], text), needles)
+        _row(
+            h,
+            f"{h['id']}@{h['point']}",
+            status.get(h["id"], ""),
+            display.snippet(h["snippet"], text),
+            needles,
+        )
         for h in hits
     ]
 
@@ -168,8 +185,7 @@ def latest_rows(state: dict[str, str], limit: int) -> list[str]:
         return []
     return [
         f"{f.session['id']}\t{f.session['id']}\t"
-        + _columns(f.session, f.active_at)
-        + (f"  {STATUS.get(f.running, '')}● {f.running}{RESET}" if f.running else "")
+        + _columns(f.session, f.active_at, f.running)
         + f"  {' '.join(f.last.split())[:300]}"
         for f in latest.latest(accounts, limit)
     ]
@@ -197,7 +213,7 @@ def _new(name: str, preview: str) -> Live:
         config=Config(
             delimiter="\t",
             preview_command=preview,
-            preview_window="up,60%,wrap,border-bottom",
+            preview_window="up,70%,wrap,border-bottom",
             fzf_options=["--with-nth", "3..", "--no-hscroll"],
         ),
         footer_separator=" ",
@@ -244,17 +260,39 @@ def _session_keys(app: Live, copied: str) -> None:
     )
 
 
-def _columns(s: dict, when: int | None) -> str:
-    """A session's account, project, age and title, the same in every picker."""
+# The widths of the title and status columns, so what follows them lines up.
+TITLE, STATUS_WIDTH = 40, len("● busy")
+
+
+def _columns(s: dict, when: int | None, running: str) -> str:
+    """A session's account, project, age, title and whether it is running, in columns.
+
+    The same in every picker. A title wider than its column is cut with an
+    ellipsis. Characters drawn two columns wide, such as emoji, push the
+    columns after them out of line.
+    """
     account = ACCOUNTS.get(s["agent"], s["agent"])[:4]
+    title = s["title"] or ""
+    title = title if len(title) <= TITLE else title[: TITLE - 1] + "…"
+    status = f"● {running}" if running else ""
     return (
         f"{DIM}{account:<4} {(s['project'] or ''):<20.20} {display.ago(when):>8}{RESET}"
-        f"  {BOLD}{(s['title'] or '')[:50]}{RESET}"
+        f"  {BOLD}{title:<{TITLE}}{RESET}"
+        f"  {STATUS.get(running, '')}{status:<{STATUS_WIDTH}}{RESET}"
     )
 
 
-def _row(s: dict, at: str, snippet: str, needles: list[str]) -> str:
-    shown = _columns(s, s["ended_at"])
+def _running(agents: list[str]) -> dict[str, str]:
+    """Each running session's status, by id."""
+    return {
+        f"{agent}:{native}": r.status
+        for agent in agents
+        for native, r in index.SOURCES[agent].live().items()
+    }
+
+
+def _row(s: dict, at: str, running: str, snippet: str, needles: list[str]) -> str:
+    shown = _columns(s, s["ended_at"], running)
     if snippet:
         shown += f"  {highlight(' '.join(snippet.split()), needles)}"
     return f"{at}\t{s['id']}\t{shown}"
