@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from agent_sessions import attending, index, wormhole
+from agent_sessions.models import Running
 from agent_sessions.sources import Source
 
 
@@ -43,21 +44,7 @@ def resume(
     `prompt` is sent as the first message of a session that is started. A
     session already running is only focused, and the prompt is not sent.
     """
-    # First, because it is the one an agent cannot tell us about itself: a
-    # headless turn registers nowhere, so `live()` below would not see it.
-    if attending.held(session["native_id"]):
-        raise NotResumable(
-            f"{session['id']} has a turn already running on it from the control channel."
-            " Resuming would put two agents on one transcript."
-        )
-    if not session["project"]:
-        raise NotResumable(
-            f"{session['id']} has no project: its cwd was {session['cwd']}."
-            " There is nowhere to resume it."
-        )
-    source = index.SOURCES[session["agent"]]
-    path = _transcript(session)
-    cwd = _cwd(session, source, path)
+    source, path, cwd = _where(session)
     if at:
         native = source.fork_at(path, at)
         wormhole.run(
@@ -98,6 +85,41 @@ def resume(
         was_running=running.status if running else "",
         remote_home=source.remote_home if remote and not focusing else "",
     )
+
+
+def url(session: dict, running: Running | None) -> str:
+    """The wormhole request that `resume(session)` makes, for a picker to send itself.
+
+    Sent without starting Python, it takes me to the session at once: to its
+    pane if it is running, else starting it in its project. Raises
+    NotResumable as `resume` would.
+    """
+    source, _, cwd = _where(session)
+    return wormhole.run_url(
+        project=session["project"],
+        cwd=cwd,
+        command=source.resume_command(session["native_id"]),
+        pid=running.pid if running else None,
+    )
+
+
+def _where(session: dict) -> tuple[Source, Path, str]:
+    """The session's source, transcript and directory, once it is known it can be resumed."""
+    # First, because it is the one an agent cannot tell us about itself: a
+    # headless turn registers nowhere, so `live()` would not see it.
+    if attending.held(session["native_id"]):
+        raise NotResumable(
+            f"{session['id']} has a turn already running on it from the control channel."
+            " Resuming would put two agents on one transcript."
+        )
+    if not session["project"]:
+        raise NotResumable(
+            f"{session['id']} has no project: its cwd was {session['cwd']}."
+            " There is nowhere to resume it."
+        )
+    source = index.SOURCES[session["agent"]]
+    path = _transcript(session)
+    return source, path, _cwd(session, source, path)
 
 
 def _transcript(session: dict) -> Path:

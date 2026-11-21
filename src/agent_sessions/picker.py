@@ -24,7 +24,8 @@ from dataclasses import asdict, replace
 
 from fzfui import Config, Live
 
-from agent_sessions import db, display, index, latest, query
+from agent_sessions import db, display, index, latest, query, resume
+from agent_sessions.models import Running
 
 SESSIONS = f"{shlex.quote(sys.executable)} -m agent_sessions.cli"
 
@@ -90,7 +91,7 @@ def preview_args(at: str, text: str) -> list[str]:
 
 def latest_app() -> Live:
     """The fzf app over the sessions most recently active."""
-    app = _new("latest", f"{SESSIONS} cat {{1}} --styled --last 2>/dev/null")
+    app = _new("latest", f"{SESSIONS} cat {{1}} --styled --last 2>/dev/null", shown=5)
     app.filtering = True
     app.refresh_every = LATEST_REFRESH
     # A refresh reorders the rows; the cursor stays on the session it was on.
@@ -128,16 +129,21 @@ def _send_mode(app: Live) -> None:
         f"execute({SESSIONS} send {{1}} {{q}} > /dev/null || read -rsn1)"
         f"+{filtering}+refresh-preview"
     )
-    go = f"execute-silent({SESSIONS} resume {{1}})"
+    # Going is the row's own wormhole request where it has one, sent without
+    # starting Python; else resume, which says why the session cannot be had.
+    go = (
+        f"elif [[ -n {{4}} ]]; then echo {_deferred('execute-silent(curl -sf -X POST {4})')};"
+        f" else echo {_deferred(f'execute({SESSIONS} resume {{1}} || read -rsn1)')}; fi"
+    )
     app.bind(
         "alt-s",
-        f"transform:[[ {{3}} == running ]] && echo {_deferred(go)}"
-        f" || echo {shlex.quote(f'disable-search+change-prompt({SEND_PROMPT})+clear-query')}",
+        f"transform:if [[ {{3}} != running ]]; then"
+        f" echo {shlex.quote(f'disable-search+change-prompt({SEND_PROMPT})+clear-query')}; {go}",
         "Write a message to start the session with; or go to it if it is running",
     )
     app.bind(
         "enter",
-        f"transform:{writing} && echo {_deferred(sent)} || echo {_deferred(go)}",
+        f"transform:if {writing}; then echo {_deferred(sent)}; {go}",
         "Go to the session, or start it with the message written",
     )
     app.bind(
@@ -226,17 +232,26 @@ def rows(
 
 
 def latest_rows(state: dict[str, str], limit: int) -> list[str]:
-    """fzf's lines for the latest sessions: `ID`, `ID` again, `running` or nothing, and what is
-    shown."""
+    """fzf's lines for the latest sessions: `ID`, `ID` again, `running` or nothing, the wormhole
+    request that goes to the session, and what is shown."""
     accounts = _accounts(state)
     if not accounts:
         return []
     return [
-        f"{f.session['id']}\t{f.session['id']}\t{'running' if f.running else ''}\t"
+        f"{f.session['id']}\t{f.session['id']}\t{'running' if f.running else ''}\t{_going(f)}\t"
         + _columns(f.session, f.active_at, f.running)
         + f"  {' '.join(f.last.split())[:300]}"
         for f in latest.latest(accounts, limit)
     ]
+
+
+def _going(found: latest.Latest) -> str:
+    """The wormhole request that takes me to the session, or nothing if it cannot be resumed."""
+    running = Running(pid=found.pid, status=found.running) if found.pid else None
+    try:
+        return resume.url(found.session, running)
+    except resume.NotResumable:
+        return ""
 
 
 def highlighted(text: str) -> list[str]:
@@ -255,14 +270,15 @@ def highlight(text: str, needles: list[str]) -> str:
     return pattern.sub(lambda m: f"{HIGHLIGHT}{m.group(0)}{UNHIGHLIGHT}", text)
 
 
-def _new(name: str, preview: str) -> Live:
+def _new(name: str, preview: str, shown: int = 4) -> Live:
+    """A picker whose rows show from field `shown` on; the fields before it are for keys."""
     return Live(
         callback=[sys.executable, "-m", "agent_sessions.picker", name],
         config=Config(
             delimiter="\t",
             preview_command=preview,
             preview_window="up,70%,wrap,border-bottom",
-            fzf_options=["--with-nth", "4..", "--no-hscroll"],
+            fzf_options=["--with-nth", f"{shown}..", "--no-hscroll"],
         ),
         footer_separator=" ",
     )

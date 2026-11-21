@@ -7,6 +7,7 @@ import os
 from bisect import bisect_right
 from dataclasses import dataclass
 from pathlib import Path
+from urllib.parse import urlencode
 
 import httpx
 
@@ -48,10 +49,19 @@ def run(project: str, cwd: str, command: str, pid: int | None = None) -> None:
     the project's working tree. Given the pid of a session already running,
     wormhole focuses its pane rather than opening another one.
     """
+    _post("/terminal/run", _run_params(project, cwd, command, pid))
+
+
+def run_url(project: str, cwd: str, command: str, pid: int | None = None) -> str:
+    """The request `run` makes, as a URL to POST, for a caller that cannot wait for Python."""
+    return f"{BASE}/terminal/run?{urlencode(_run_params(project, cwd, command, pid))}"
+
+
+def _run_params(project: str, cwd: str, command: str, pid: int | None) -> dict[str, str]:
     params = {"project": project, "cwd": cwd, "cmd": command}
     if pid:
         params["pid"] = str(pid)
-    _post("/terminal/run", params)
+    return params
 
 
 def project_at(path: str) -> str | None:

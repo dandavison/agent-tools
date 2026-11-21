@@ -28,6 +28,8 @@ class Latest:
     active_at: int
     running: str
     tail: list[Block]
+    # The process running it, if one is.
+    pid: int | None = None
 
     @property
     def last(self) -> str:
@@ -74,6 +76,7 @@ def latest(agents: list[str], n: int = SHOWN) -> list[Latest]:
                 active_at=active_at,
                 running=live.status if live else "",
                 tail=source.blocks(discovered.path, tip=True)[-TAIL:],
+                pid=live.pid if live else None,
             )
         )
     return out

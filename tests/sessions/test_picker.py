@@ -209,6 +209,7 @@ def recent(monkeypatch: pytest.MonkeyPatch) -> list[list[str]]:
         ]
 
     monkeypatch.setattr(picker.latest, "latest", read)
+    monkeypatch.setattr(picker.resume, "url", lambda session, running: f"go {session['id']}")
     return asked
 
 
@@ -333,7 +334,8 @@ def test_enter_sends_the_message_when_writing_one_and_resumes_otherwise() -> Non
     enter = bound(picker.latest_app().fzf_args())["enter"]
     assert f"{SESSIONS} send \\{{1}} \\{{q}}" in enter
     assert "refresh-preview" in enter
-    assert f"execute-silent({SESSIONS} resume \\{{1}})" in enter
+    assert "execute-silent(curl -sf -X POST \\{4})" in enter
+    assert f"execute({SESSIONS} resume \\{{1}} || read -rsn1)" in enter
 
 
 def test_esc_while_writing_a_message_goes_back_to_filtering() -> None:
@@ -349,9 +351,10 @@ def test_a_message_reaches_send_as_one_argument() -> None:
     runs the echoed action.
     """
     enter = bound(picker.latest_app().fzf_args())["enter"]
-    command = enter.removeprefix("transform:")
-    assert re.search(r"(?<!\\)\{[^}]*\}", command) is None
-    assert "\\{1}" in command and "\\{q}" in command
+    echoed = re.findall(r"echo '([^']*)'", enter)
+    assert echoed
+    assert all(re.search(r"(?<!\\)\{[^}]*\}", action) is None for action in echoed)
+    assert any("\\{q}" in action for action in echoed)
 
 
 def test_a_row_says_whether_its_session_is_running(recent, conn) -> None:
@@ -364,6 +367,11 @@ def test_a_row_says_whether_its_session_is_running(recent, conn) -> None:
 
 def test_alt_s_on_a_running_session_goes_to_it_rather_than_writing_a_message() -> None:
     alt_s = bound(picker.latest_app().fzf_args())["alt-s"]
-    assert alt_s.startswith("transform:[[ {3} == running ]]")
-    assert f"execute-silent({SESSIONS} resume \\{{1}})" in alt_s
+    assert alt_s.startswith("transform:if [[ {3} != running ]]")
     assert f"change-prompt({picker.SEND_PROMPT})" in alt_s
+    assert "execute-silent(curl -sf -X POST \\{4})" in alt_s
+
+
+def test_a_latest_row_carries_the_request_that_goes_to_its_session(recent) -> None:
+    rows = [r.split("\t") for r in picker.latest_rows(LATEST, 30)]
+    assert [r[3] for r in rows] == ["go claude:w1", "go claude-personal:p1"]
