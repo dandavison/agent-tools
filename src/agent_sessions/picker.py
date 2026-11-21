@@ -214,7 +214,7 @@ def _new(name: str, preview: str) -> Live:
             delimiter="\t",
             preview_command=preview,
             preview_window="up,70%,wrap,border-bottom",
-            fzf_options=["--with-nth", "3..", "--no-hscroll", "--no-cycle"],
+            fzf_options=["--with-nth", "3..", "--no-hscroll"],
         ),
         footer_separator=" ",
     )
