@@ -27,13 +27,11 @@ FILTERS = "AGENT_SESSIONS_PICKER"
 
 ACCOUNTS = {"both": "work + personal", "claude": "work", "claude-personal": "personal"}
 
-MATCHES = {"substring": "substring", "words": "words (stemmed)"}
-
 BOLD, DIM, HIGHLIGHT, RESET = "\x1b[1m", "\x1b[2m", "\x1b[1;33m", "\x1b[0m"
 
 
-def build(scopes: list[str], words: bool = False) -> Live:
-    """The fzf app. `scopes` are the projects to cycle through, "" being all of them."""
+def build(here: str | None, words: bool = False) -> Live:
+    """The fzf app. `here` is the project run in, which alt-. limits the search to."""
     preview = (
         f"{SESSIONS} cat {{1}} --highlight {{q}} 2>/dev/null"
         f" || {SESSIONS} cat {{2}} --last 2>/dev/null"
@@ -46,30 +44,40 @@ def build(scopes: list[str], words: bool = False) -> Live:
             preview_window="up,60%,wrap,border-bottom",
             fzf_options=["--with-nth", "3..", "--no-hscroll"],
         ),
+        footer_separator=" ",
     )
     app.items(_items)
+    # The mode line shows the project when limited to one, then p and w for
+    # the accounts searched, then "words" when matching is by word.
     app.toggle(
         "scope",
-        key="alt-p" if len(scopes) > 1 else None,
-        values=scopes,
-        label=_scope_label,
-        description="This project / every project",
+        key="alt-." if here else None,
+        values=["", here] if here else [""],
+        label=lambda v: v,
+        description="Every project / this project",
     )
     app.toggle(
-        "accounts",
-        key="alt-a",
-        values=list(ACCOUNTS),
-        label=lambda v: ACCOUNTS[v],
-        description="Work and personal / work / personal",
+        "personal",
+        key="alt-p",
+        values=["on", "off"],
+        label=lambda v: "p" if v == "on" else "",
+        description="Search the personal account or not",
+    )
+    app.toggle(
+        "work",
+        key="alt-w",
+        values=["on", "off"],
+        label=lambda v: "w" if v == "on" else "",
+        description="Search the work account or not",
     )
     app.toggle(
         "match",
-        key="alt-w",
+        key="alt-m",
         values=["words", "substring"] if words else ["substring", "words"],
-        label=lambda v: MATCHES[v],
+        label=lambda v: "words" if v == "words" else "",
         description="Substring / stemmed word matching",
     )
-    app.bind("enter", f"become({SESSIONS} resume {{2}})", "Resume the session")
+    app.bind("enter", f"become({SESSIONS} resume {{2}})", "Resume the session where it is now")
     app.bind("alt-enter", f"become({SESSIONS} resume {{1}})", "Resume at this turn (forks)")
     app.bind("alt-o", f"execute({SESSIONS} cat {{2}} | less -R)", "Read the whole session")
     app.bind(
@@ -84,17 +92,22 @@ def build(scopes: list[str], words: bool = False) -> Live:
 
 def run(
     initial_query: str,
-    scopes: list[str],
+    here: str | None,
+    here_only: bool,
     words: bool,
     agent: str | None,
     filters: query.Filters,
     limit: int,
 ) -> int:
     os.environ[FILTERS] = json.dumps(
-        {"filters": asdict(filters), "limit": limit, "scopes": scopes, "words": words}
+        {"filters": asdict(filters), "limit": limit, "here": here, "words": words}
     )
-    values = {"scope": scopes[0], "accounts": agent or "both"}
-    return build(scopes, words).run(initial_query, values)
+    values = {
+        "scope": here if here and here_only else "",
+        "personal": "off" if agent == "claude" else "on",
+        "work": "off" if agent == "claude-personal" else "on",
+    }
+    return build(here, words).run(initial_query, values)
 
 
 def rows(
@@ -104,11 +117,17 @@ def rows(
 
     An empty query lists the most recent sessions, whose rows have no point.
     """
-    accounts = state.get("accounts", "both")
+    accounts = [
+        agent
+        for agent, toggle in (("claude-personal", "personal"), ("claude", "work"))
+        if state.get(toggle, "on") == "on"
+    ]
+    if not accounts:
+        return []
     filters = replace(
         fixed,
         project=state.get("scope") or fixed.project,
-        agent=None if accounts == "both" else accounts,
+        agent=accounts[0] if len(accounts) == 1 else None,
     )
     if not text.strip():
         return [_row(s, s["id"], "", []) for s in query.recent(conn, filters, "recent", limit)]
@@ -152,10 +171,6 @@ def _row(s: dict, at: str, snippet: str, needles: list[str]) -> str:
     return f"{at}\t{s['id']}\t{shown}"
 
 
-def _scope_label(value: str) -> str:
-    return f"project: {value}" if value else "all projects"
-
-
 def _items(text: str, state: dict[str, str]) -> list[str]:
     settings = json.loads(os.environ.get(FILTERS, "{}"))
     fixed = query.Filters(**settings.get("filters", {}))
@@ -165,6 +180,6 @@ def _items(text: str, state: dict[str, str]) -> list[str]:
 
 if __name__ == "__main__":
     settings = json.loads(os.environ.get(FILTERS, "{}"))
-    app = build(settings.get("scopes", [""]), settings.get("words", False))
+    app = build(settings.get("here"), settings.get("words", False))
     if not app.dispatch(sys.argv[1:]):
         sys.exit(f"usage: {sys.argv[0]} is called back by fzf; run `agent sessions search`.")

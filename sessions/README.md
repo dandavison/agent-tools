@@ -17,7 +17,7 @@ set).
 
     agent sessions sync                                 # update the index
     agent sessions search                               # type; Enter resumes the session
-    agent sessions search "worktree relocation" -A      # all projects, not just this one
+    agent sessions search "worktree relocation" --here  # only the project run in
     agent sessions search relocat --turns                # each matching turn, as ID@POINT
     agent sessions ls -p wormhole --since 2w             # list sessions, filtered
     agent sessions latest --account personal             # most recently active, read live
@@ -40,11 +40,12 @@ set).
 Output: table (terminal), TSV (coding agent), or `--json`.
 
 `search` at a terminal opens an fzf picker. Each keystroke reruns the search
-and lists the matching turns of the current wormhole project's sessions.
-Enter resumes the session; alt-Enter resumes at that turn, which forks it.
-alt-p widens to every project, alt-a picks the account, alt-w switches from
-substring to stemmed word matching, ctrl-s filters the rows shown, and alt-h
-lists the keys. The index is synced in the background while you type.
+and lists the matching turns of every session, work and personal. Enter
+resumes the session where it is now; alt-Enter resumes at that turn, which
+forks it. alt-. limits to the current wormhole project, alt-p and alt-w turn
+the personal and work accounts on and off (shown as p and w at the bottom),
+alt-m switches to stemmed word matching, ctrl-s filters the rows shown, and
+alt-h lists the keys. The index is synced in the background while you type.
 
 ## Web UI
 

@@ -230,7 +230,7 @@ Examples
   $ agent sessions search relocat worktree              # both, in one message, any order
   $ agent sessions search '"worktree relocation"'       # the exact phrase
   $ agent sessions search issues/379                    # punctuation is literal
-  $ agent sessions search compaction -A                 # every project, not just this one
+  $ agent sessions search compaction --here             # only the project run in
   $ agent sessions search compaction --turns            # each matching turn, as ID@POINT
   $ agent sessions search compaction --words           # stemmed, whole words:
                                                   # matches Compaction, compacted
@@ -241,7 +241,7 @@ Examples
 )
 @click.argument("query_text", metavar="[QUERY]", required=False)
 @filter_options
-@click.option("-A", "--all-projects", is_flag=True, help="Every project, not only the one run in.")
+@click.option("--here", is_flag=True, help="Only the project run in, with its tasks.")
 @click.option("--turns", is_flag=True, help="One row per matching turn, not per session.")
 @click.option("--words", is_flag=True, help="Stemmed word search, with phrases and OR / NOT.")
 @format_option
@@ -255,7 +255,7 @@ def search(
     recipe,
     any_source,
     limit,
-    all_projects,
+    here,
     turns,
     words,
     fmt,
@@ -266,10 +266,11 @@ def search(
 
     Typed at a terminal, with no --json, -q or --format, it opens an fzf picker
     instead, starting from QUERY: the matching turns update as you type, enter
-    resumes the session and alt-enter resumes at the turn (which forks). alt-p,
-    alt-a and alt-w switch between this project and all, between accounts, and
-    between substring and word matching; ctrl-s filters the rows shown; alt-h
-    lists the keys.
+    resumes the session where it is now and alt-enter resumes at the turn
+    (which forks). alt-. limits the search to the project run in, alt-p and
+    alt-w turn the personal and work accounts on and off, alt-m switches to
+    word matching; the bottom line shows which are in force. ctrl-s filters
+    the rows shown; alt-h lists the keys.
 
     By default every word of QUERY, or "quoted phrase", must occur in one
     message, ignoring case, and the most recent match comes first. Punctuation
@@ -281,25 +282,26 @@ def search(
     prefix search a trap there: "relocating" is stored as `reloc`, so `reloc*`
     matches it and `relocat*` does not.
 
-    Only the project run in, with its tasks, unless `-p` names others or `-A`
-    asks for all of them.
+    Every project and both accounts, unless `--here` limits it to the project
+    run in, with its tasks, or `-p` names projects.
 
     Tool calls and their output are deliberately not indexed, so this searches
     what was said, not what was run. Use `agent sessions cat --tools` for those.
     """
     out = renderer(fmt, as_json, quiet)
     if not (fmt or as_json or quiet) and _at_terminal():
-        here = None if project else wormhole.project_at(os.getcwd())
+        cwd_project = wormhole.project_at(os.getcwd())
         default_limit = (
             click.get_current_context().get_parameter_source("limit")
             is click.core.ParameterSource.DEFAULT
         )
         code = picker.run(
             initial_query=query_text or "",
-            scopes=_scopes(project, all_projects, here),
+            here=cwd_project,
+            here_only=here,
             words=words,
             agent=agent,
-            filters=filters(None, None, since, min_context, source, recipe, any_source),
+            filters=filters(project, None, since, min_context, source, recipe, any_source),
             limit=PICKER_LIMIT if default_limit else limit,
         )
         if code:
@@ -307,9 +309,10 @@ def search(
         return
     if not query_text:
         raise click.UsageError("give a QUERY.")
-    if not project and not all_projects and (here := wormhole.project_at(os.getcwd())):
-        project = here
-        out.hint(f"Only {here} and its tasks; -A for every project.")
+    if here and not project:
+        project = wormhole.project_at(os.getcwd())
+        if not project:
+            raise click.UsageError(f"{os.getcwd()} is in no wormhole project.")
     conn = db.connect()
     found = query.hits if turns else query.search
     try:
@@ -342,15 +345,6 @@ PICKER_LIMIT = 200
 def _at_terminal() -> bool:
     """A person typing, rather than an agent or a pipe: the one caller the picker is for."""
     return render.detect() is Format.HUMAN and sys.stdin.isatty()
-
-
-def _scopes(project: str | None, all_projects: bool, here: str | None) -> list[str]:
-    """The projects the picker cycles through, starting with the one asked for. "" is all."""
-    if project:
-        return [project, ""]
-    if all_projects:
-        return ["", here] if here else [""]
-    return [here, ""] if here else [""]
 
 
 @main.command(name="ls")

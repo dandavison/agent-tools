@@ -450,7 +450,7 @@ Find agent-sessions whose text matches QUERY. Best match first, one per line.
 - `--recipe` — Only sessions whose context this recipe built.
 - `--any-source` — Any of the sources and recipe, not all.
 - `-n, --limit` — How many at most.
-- `-A, --all-projects` — Every project, not only the one run in.
+- `--here` — Only the project run in, with its tasks.
 - `--turns` — One row per matching turn, not per session.
 - `--words` — Stemmed word search, with phrases and OR / NOT.
 
@@ -460,7 +460,7 @@ $ agent sessions search compaction                    # any message containing i
 $ agent sessions search relocat worktree              # both, in one message, any order
 $ agent sessions search '"worktree relocation"'       # the exact phrase
 $ agent sessions search issues/379                    # punctuation is literal
-$ agent sessions search compaction -A                 # every project, not just this one
+$ agent sessions search compaction --here             # only the project run in
 $ agent sessions search compaction --turns            # each matching turn, as ID@POINT
 $ agent sessions search compaction --words           # stemmed, whole words:
                                                 # matches Compaction, compacted

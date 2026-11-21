@@ -48,8 +48,8 @@ and any unambiguous prefix will do — `agent sessions show 7daeb` is enough.
 
 - Every command prints the next one to run, with the id filled in. Follow it
   rather than spending a call on `--help`.
-- `search` covers only the project of the directory it is run in, with its
-  tasks. Add `-A` for every project, or `-p` to name others.
+- `search` covers every project and both accounts. `--here` limits it to the
+  project of the directory it is run in, with its tasks; `-p` names projects.
 - Every word must occur in one message, as a case-insensitive substring.
   `--words` gives stemmed word search instead: `relocate` finds "relocating".
 - `search --turns` lists each matching turn as `<id>@<point>`, which `cat`
@@ -72,9 +72,7 @@ def generate(command: click.Group | None = None) -> str:
     return "\n".join(lines).rstrip() + "\n"
 
 
-def commands(
-    command: click.Group, prefix: str, exclude: frozenset[str] = frozenset()
-) -> list[str]:
+def commands(command: click.Group, prefix: str, exclude: frozenset[str] = frozenset()) -> list[str]:
     """Each subcommand of `command`, invoked as `prefix`, except those in `exclude`.
 
     `exclude` holds command names and option parameter names; an excluded option is left
@@ -134,11 +132,7 @@ UNIVERSAL = {"help", "fmt", "as_json", "quiet"}
 def _options(command: click.Command, exclude: frozenset[str] = frozenset()) -> list[str]:
     lines = []
     for param in command.params:
-        if (
-            not isinstance(param, click.Option)
-            or param.name in UNIVERSAL
-            or param.name in exclude
-        ):
+        if not isinstance(param, click.Option) or param.name in UNIVERSAL or param.name in exclude:
             continue
         flags = ", ".join(param.opts)
         lines.append(f"- `{flags}` — {param.help or ''}".rstrip(" —"))
