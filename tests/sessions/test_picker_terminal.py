@@ -13,6 +13,7 @@ import time
 from collections.abc import Iterator
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 import orjson
 import pytest
@@ -36,7 +37,7 @@ def transcript(root: Path, cwd: Path, n: int, said: str, at: int) -> None:
     path = root / encode(str(cwd)) / f"{native(n)}.jsonl"
     path.parent.mkdir(parents=True, exist_ok=True)
     stamp = datetime.fromtimestamp(at, UTC).isoformat().replace("+00:00", "Z")
-    kw = {"sessionId": native(n), "cwd": str(cwd), "timestamp": stamp}
+    kw: dict[str, Any] = {"sessionId": native(n), "cwd": str(cwd), "timestamp": stamp}
     records = [user("u1", None, said, **kw), assistant("a1", "u1", [text_block("ok")], **kw)]
     path.write_bytes(b"\n".join(orjson.dumps(r) for r in records))
     os.utime(path, (at, at))
