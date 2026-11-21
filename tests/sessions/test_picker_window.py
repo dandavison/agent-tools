@@ -63,3 +63,10 @@ def test_a_picker_that_has_exited_is_opened_again(server: str) -> None:
     assert current(server) == "home"
     picker.window(command="sleep 300")
     assert current(server) == picker.WINDOW
+
+
+def test_showing_it_from_the_picker_stays_there(server: str) -> None:
+    """From another app the picker is wanted, whichever window tmux happens to be in."""
+    picker.window(command="sleep 300")
+    picker.window(command="sleep 300", toggle=False)
+    assert current(server) == picker.WINDOW
