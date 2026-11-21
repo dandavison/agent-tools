@@ -275,10 +275,10 @@ def search(
     Typed at a terminal, with no --json, -q or --format, it opens an fzf picker
     instead, starting from QUERY: the matching turns update as you type, enter
     resumes the session where it is now and alt-enter resumes at the turn
-    (which forks). alt-. limits the search to the project run in, alt-p and
-    alt-w turn the personal and work accounts on and off, alt-m switches to
-    word matching; the bottom line shows which are in force. ctrl-s filters
-    the rows shown; alt-h lists the keys.
+    (which forks). alt-. limits the search to the project run in, alt-p shows
+    only the personal account, alt-w only the work one and alt-a both, alt-m
+    switches to word matching; the bottom line shows which are in force.
+    ctrl-s filters the rows shown; alt-h lists the keys.
 
     By default every word of QUERY, or "quoted phrase", must occur in one
     message, ignoring case, and the most recent match comes first. Punctuation
@@ -396,10 +396,10 @@ def latest_sessions(account: str, limit: int, fmt: str | None, as_json: bool, qu
     shown as it is now.
 
     Typed at a terminal, with no --json, -q or --format, it opens an fzf picker
-    instead: enter resumes the session, alt-x closes it, alt-t transfers it to
-    the other account, alt-p and alt-w turn the accounts on and off (shown as p
-    and w on the bottom line), ctrl-r rereads the transcripts, alt-h lists the
-    keys.
+    instead, of the sessions running now until alt-, shows the others too:
+    enter goes to the session, alt-x closes it, alt-t transfers it to the other
+    account, alt-p, alt-w and alt-a show the personal account, the work one or
+    both, ctrl-r rereads the transcripts, alt-h lists the keys.
     """
     out = renderer(fmt, as_json, quiet)
     if not (fmt or as_json or quiet) and _at_terminal():

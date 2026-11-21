@@ -37,8 +37,10 @@ class Latest:
         return next((b.text for b in reversed(self.tail) if isinstance(b, Said)), "")
 
 
-def latest(agents: list[str], n: int = SHOWN) -> list[Latest]:
+def latest(agents: list[str], n: int = SHOWN, running_only: bool = False) -> list[Latest]:
     """The `n` sessions of these agents with the most recent messages, newest first.
+
+    With `running_only`, only sessions that are running.
 
     Not ranked by file mtime: Claude appends records with no timestamp, such as
     the title and the mode, to sessions that finished long ago. Files are read
@@ -46,8 +48,16 @@ def latest(agents: list[str], n: int = SHOWN) -> list[Latest]:
     message newer than the `n` found, since a message is never newer than its
     file.
     """
+    running = {a: index.SOURCES[a].live() for a in agents}
     found = sorted(
-        ((index.SOURCES[a], d) for a in agents for d in index.SOURCES[a].discover()),
+        (
+            (index.SOURCES[a], d)
+            for a in agents
+            for d in index.SOURCES[a].discover()
+            # Chosen before reading, since a running session can be one of many
+            # less recently active than the newest that have finished.
+            if not running_only or d.path.stem in running[a]
+        ),
         key=lambda pair: pair[1].mtime,
         reverse=True,
     )
@@ -64,7 +74,6 @@ def latest(agents: list[str], n: int = SHOWN) -> list[Latest]:
     newest = sorted(read, key=lambda r: r[0], reverse=True)[:n]
 
     attributor = wormhole.Attributor(wormhole.worktrees())
-    running = {a: index.SOURCES[a].live() for a in agents}
     out: list[Latest] = []
     for active_at, source, discovered, delta in newest:
         session = delta.session

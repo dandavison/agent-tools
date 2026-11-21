@@ -104,6 +104,13 @@ def latest_app() -> Live:
     app.restart_when_changed = [Path(__file__).parent, Path(fzfui.__file__).parent]
     app.items(lambda _, state: latest_rows(state, LATEST_LIMIT))
     _account_toggles(app)
+    app.toggle(
+        "others",
+        key="alt-,",
+        values=["hidden", "shown"],
+        label=lambda v: "others" if v == "shown" else "",
+        description="Show sessions that are not running too, or not",
+    )
     _send_mode(app)
     reload = app.reload_action()
     # Each says whether it happened, so its output is left on screen until a key.
@@ -205,8 +212,6 @@ def rows(
     not given.
     """
     accounts = _accounts(state)
-    if not accounts:
-        return []
     filters = replace(
         fixed,
         project=state.get("scope") or fixed.project,
@@ -241,13 +246,11 @@ def latest_rows(state: dict[str, str], limit: int) -> list[str]:
     """fzf's lines for the latest sessions: `ID`, `ID` again, `running` or nothing, the wormhole
     request that goes to the session, and what is shown."""
     accounts = _accounts(state)
-    if not accounts:
-        return []
     return [
         f"{f.session['id']}\t{f.session['id']}\t{'running' if f.running else ''}\t{_going(f)}\t"
         + _columns(f.session, f.active_at, f.running)
         + f"  {' '.join(f.last.split())[:300]}"
-        for f in latest.latest(accounts, limit)
+        for f in latest.latest(accounts, limit, running_only=state.get("others") != "shown")
     ]
 
 
@@ -290,33 +293,37 @@ def _new(name: str, preview: str, shown: int = 4) -> Live:
     )
 
 
+# The accounts each choice shows, as their agents, and as the mode line shows them.
+ACCOUNT_CHOICES = {
+    "both": (["claude-personal", "claude"], "p w"),
+    "personal": (["claude-personal"], "p"),
+    "work": (["claude"], "w"),
+}
+
+
 def _account_toggles(app: Live) -> None:
-    """alt-p and alt-w turn each account on and off, shown as p and w on the mode line."""
-    for name, key, letter in (("personal", "alt-p", "p"), ("work", "alt-w", "w")):
-        app.toggle(
-            name,
-            key=key,
-            values=["on", "off"],
-            label=lambda v, letter=letter: letter if v == "on" else "",
-            description=f"Show the {name} account or not",
-        )
+    """alt-p and alt-w show only the personal or work account, alt-a both."""
+    app.toggle(
+        "accounts",
+        values=list(ACCOUNT_CHOICES),
+        label=lambda v: ACCOUNT_CHOICES[v][1],
+        keys={
+            "alt-p": ("personal", "Only the personal account"),
+            "alt-w": ("work", "Only the work account"),
+            "alt-a": ("both", "Both accounts"),
+        },
+    )
 
 
 def _accounts_shown(agent: str | None) -> dict[str, str]:
-    """The account toggles' first values, for both accounts or the one asked for."""
-    return {
-        "personal": "off" if agent == "claude" else "on",
-        "work": "off" if agent == "claude-personal" else "on",
-    }
+    """The accounts to start with: both, or the one asked for."""
+    chosen = {"claude": "work", "claude-personal": "personal"}.get(agent or "", "both")
+    return {"accounts": chosen}
 
 
 def _accounts(state: dict[str, str]) -> list[str]:
-    """The agents whose account toggle is on."""
-    return [
-        agent
-        for agent, toggle in (("claude-personal", "personal"), ("claude", "work"))
-        if state.get(toggle, "on") == "on"
-    ]
+    """The agents of the accounts chosen."""
+    return ACCOUNT_CHOICES[state.get("accounts", "both")][0]
 
 
 def _session_keys(app: Live, copied: str) -> None:

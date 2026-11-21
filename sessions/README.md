@@ -42,17 +42,18 @@ Output: table (terminal), TSV (coding agent), or `--json`.
 `search` at a terminal opens an fzf picker. Each keystroke reruns the search
 and lists the matching turns of every session, work and personal. Enter
 resumes the session where it is now; alt-Enter resumes at that turn, which
-forks it. alt-. limits to the current wormhole project, alt-p and alt-w turn
-the personal and work accounts on and off (shown as p and w at the bottom),
-alt-m switches to stemmed word matching, ctrl-s filters the rows shown, and
-alt-h lists the keys. The index is synced in the background while you type.
+forks it. alt-. limits to the current wormhole project, alt-p shows only the
+personal account, alt-w only the work one and alt-a both (shown as p and w at
+the bottom), alt-m switches to stemmed word matching, ctrl-s filters the rows
+shown, and alt-h lists the keys. The index is synced in the background while you type.
 
-`latest` at a terminal opens a picker of the sessions most recently active,
-read from the transcripts as `/latest` is. Enter goes to a session, leaving
-the picker running; alt-s on one that is not running writes a message to start
-it with, and on one that is running goes to it. alt-x closes a session, alt-t
-transfers it to the other account, alt-p and alt-w turn the accounts on and
-off, and ctrl-r rereads the transcripts.
+`latest` at a terminal opens a picker of the sessions running now, idle or
+busy, most recently active first, read from the transcripts as `/latest` is.
+alt-, shows the sessions not running too. Enter goes to a session, leaving the
+picker running; alt-s on one that is not running writes a message to start it
+with, and on one that is running goes to it. alt-x closes a session, alt-t
+transfers it to the other account, alt-p, alt-w and alt-a choose the accounts
+as in `search`, and ctrl-r rereads the transcripts.
 
 `agent sessions-window` switches to the picker's own tmux window, opening it if
 need be, so the picker is found as it was left; `agent sessions-window toggle`
