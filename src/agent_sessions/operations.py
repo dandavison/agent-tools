@@ -1,4 +1,4 @@
-"""Closing a session, and transferring one to the other account.
+"""Closing a session, transferring one to the other account, and sending a message into one.
 
 The CLI and the web UI both call these.
 """
@@ -7,7 +7,9 @@ import sqlite3
 from pathlib import Path
 
 from agent_sessions import attending, db, index, latest
-from agent_sessions.sources import claude_close, claude_transfer
+from agent_sessions.resume import NotResumable
+from agent_sessions.resume import resume as resume_session
+from agent_sessions.sources import claude_close, claude_send, claude_transfer
 from agent_sessions.sources.claude import SESSIONS, ClaudeSource
 
 BACKUPS = Path.home() / ".agent-sessions" / "transferred"
@@ -35,6 +37,22 @@ def close(conn: sqlite3.Connection, id: str) -> str:
     except claude_close.NotClosed as e:
         raise Refused(str(e)) from e
     return f"Closed {session['id']}."
+
+
+def send(conn: sqlite3.Connection, id: str, message: str) -> str:
+    """Into its input if it is running; else resume it with the message as its first prompt."""
+    session, source = _claude(conn, id)
+    try:
+        claude_send.send(session["native_id"], source.root.parent / SESSIONS, message)
+    except claude_send.NotRunning:
+        try:
+            resumed = resume_session(session, prompt=message)
+        except NotResumable as e:
+            raise Refused(f"{e} The message was not sent.") from e
+        return f"{session['id']} was not running; resumed it in {resumed.project} with the message."
+    except claude_send.NotSent as e:
+        raise Refused(str(e)) from e
+    return f"Sent to {session['id']}."
 
 
 def transfer(conn: sqlite3.Connection, id: str) -> str:

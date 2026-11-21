@@ -16,8 +16,9 @@ MARKER = (
 
 
 # The control channel (`issue`, `attend`, `serve --attend`) was Dan's experiment for carrying a
-# session on from his phone. Agents must not use it, so the skill does not describe it.
-EXCLUDED = frozenset({"issue", "attend", "attending_too"})
+# session on from his phone. Agents must not use it, so the skill does not describe it. Nor do
+# they send messages into sessions (`send`): that is for Dan, from the latest picker.
+EXCLUDED = frozenset({"issue", "attend", "attending_too", "send"})
 
 
 def reference() -> str:

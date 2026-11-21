@@ -710,6 +710,24 @@ def close_session(id: str) -> None:
         raise click.UsageError(str(e)) from e
 
 
+@main.command(name="send")
+@click.argument("id")
+@click.argument("message")
+def send_message(id: str, message: str) -> None:
+    """Send MESSAGE into a session, as typing it there and pressing Enter would.
+
+    A running session must be idle with nothing typed into its input, in the
+    tmux pane Claude recorded for it; otherwise this fails, saying what if
+    anything was done. A session not running is resumed in its project with
+    MESSAGE as its first prompt.
+    """
+    conn = db.connect()
+    try:
+        print(operations.send(conn, id, message))
+    except operations.Refused as e:
+        raise click.UsageError(str(e)) from e
+
+
 @main.command()
 @click.argument("id")
 def transfer(id: str) -> None:

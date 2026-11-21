@@ -36,6 +36,8 @@ ACCOUNTS = {"claude": "work", "claude-personal": "personal"}
 LATEST_LIMIT = 30
 # Seconds between rereads of the transcripts, so the list keeps up with them.
 LATEST_REFRESH = 5
+# The prompt while writing a message to send.
+SEND_PROMPT = "send> "
 
 BOLD, DIM, GREEN, YELLOW, RESET = "\x1b[1m", "\x1b[2m", "\x1b[32m", "\x1b[33m", "\x1b[0m"
 
@@ -95,7 +97,7 @@ def latest_app() -> Live:
     app.config.fzf_options += ["--track", "--id-nth", "1"]
     app.items(lambda _, state: latest_rows(state, LATEST_LIMIT))
     _account_toggles(app)
-    app.bind("enter", f"become({SESSIONS} resume {{1}})", "Resume the session where it is now")
+    _send_mode(app)
     reload = app.reload_action()
     # Each says whether it happened, so its output is left on screen until a key.
     for key, verb, what in (
@@ -109,6 +111,37 @@ def latest_app() -> Live:
     # Previews read transcripts that are not indexed yet without syncing.
     app.background(f"{SESSIONS} sync -q")
     return app
+
+
+def _send_mode(app: Live) -> None:
+    """alt-s makes the input line a message to the selected session, sent by Enter.
+
+    The list stops being filtered while the message is written, so the
+    selection stays put. Enter and esc ask fzf which mode it is in by its
+    prompt. A send that fails leaves what it said on screen until a key.
+    """
+    writing = f"[[ $FZF_PROMPT == {shlex.quote(SEND_PROMPT)} ]]"
+    filtering = f"change-prompt({app.live_prompt})+enable-search+clear-query"
+    sent = (
+        f"execute({SESSIONS} send {{1}} {{q}} > /dev/null || read -rsn1)"
+        f"+{filtering}+refresh-preview"
+    )
+    resumed = f"become({SESSIONS} resume {{1}})"
+    app.bind(
+        "alt-s",
+        f"disable-search+change-prompt({SEND_PROMPT})+clear-query",
+        "Write a message to the session: Enter sends it, esc cancels",
+    )
+    app.bind(
+        "enter",
+        f"transform:{writing} && echo {shlex.quote(sent)} || echo {shlex.quote(resumed)}",
+        "Resume the session where it is now, or send the message written",
+    )
+    app.bind(
+        "esc",
+        f"transform:{writing} && echo {shlex.quote(filtering)} || echo abort",
+        "Stop writing a message, or exit",
+    )
 
 
 def run_latest(agent: str | None) -> int:

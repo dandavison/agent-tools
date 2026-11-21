@@ -27,7 +27,9 @@ class Resumed:
     remote_home: str = ""
 
 
-def resume(session: dict, fork: bool = False, at: str = "", remote: bool = False) -> Resumed:
+def resume(
+    session: dict, fork: bool = False, at: str = "", remote: bool = False, prompt: str = ""
+) -> Resumed:
     """Pick a session up, at its leaf or at a point inside it.
 
     Resuming at a point is always a fork: the session it came from is left as
@@ -37,6 +39,9 @@ def resume(session: dict, fork: bool = False, at: str = "", remote: bool = False
     had from a phone. It is the one thing the agent cannot do for itself: its
     remote control reaches the session in front of you, and only the terminal
     can pick up an older one. That is what this index is for.
+
+    `prompt` is sent as the first message of a session that is started. A
+    session already running is only focused, and the prompt is not sent.
     """
     # First, because it is the one an agent cannot tell us about itself: a
     # headless turn registers nowhere, so `live()` below would not see it.
@@ -82,7 +87,7 @@ def resume(session: dict, fork: bool = False, at: str = "", remote: bool = False
         # same transcript would not do it either: it leaves remote control off
         # and the first one running.
         command=source.resume_command(
-            session["native_id"], fork=fork, remote=remote and not focusing
+            session["native_id"], fork=fork, remote=remote and not focusing, prompt=prompt
         ),
         pid=running.pid if focusing else None,
     )

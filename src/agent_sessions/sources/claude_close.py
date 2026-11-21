@@ -66,6 +66,25 @@ class Tmux:
     def send(self, pane: str, key: str) -> None:
         subprocess.run([*self.prefix, "send-keys", "-t", pane, key], check=True, timeout=5)
 
+    def paste(self, pane: str, text: str) -> None:
+        """`text` as one paste, bracketed if the program asked for that.
+
+        Bracketed, a newline in it is part of the message rather than Enter.
+        """
+        buffer = "agent-sessions-send"
+        subprocess.run(
+            [*self.prefix, "load-buffer", "-b", buffer, "-"],
+            input=text,
+            text=True,
+            check=True,
+            timeout=5,
+        )
+        subprocess.run(
+            [*self.prefix, "paste-buffer", "-p", "-d", "-b", buffer, "-t", pane],
+            check=True,
+            timeout=5,
+        )
+
     def _run(self, *args: str) -> str:
         done = subprocess.run(
             [*self.prefix, *args], capture_output=True, text=True, check=False, timeout=5
@@ -82,6 +101,42 @@ class Registration:
     pane: str
 
 
+def ready(
+    native_id: str,
+    sessions_dir: Path,
+    pane: Pane,
+    ancestry: Callable[[int], bool] | None,
+    refused: Callable[[str], Exception],
+) -> Registration | None:
+    """The session's registration, once it is known to be safe to type into its input.
+
+    None if it is not running. `refused` makes the error raised when it is
+    running but typing into it could do harm: it is busy, it is not
+    interactive, its pane cannot be found or does not hold it, the pane is in
+    copy-mode, or something is typed in its input.
+    """
+    reg = _registration(native_id, sessions_dir)
+    if reg is None:
+        return None
+    if reg.kind != "interactive":
+        raise refused(f"{native_id} is a {reg.kind} session, not an interactive one.")
+    if reg.status != "idle":
+        raise refused(f"{native_id} is {reg.status}: a turn is running.")
+    described = pane.describe(reg.pane) if reg.pane else None
+    if described is None:
+        raise refused(
+            f"The tmux pane {reg.pane or '(none recorded)'} of {native_id} was not found."
+        )
+    pane_pid, in_mode = described
+    if not (ancestry or (lambda pid: _descends(pid, pane_pid)))(reg.pid):
+        raise refused(f"Process {reg.pid} is not in tmux pane {reg.pane}.")
+    if in_mode:
+        raise refused(f"Tmux pane {reg.pane} is in copy-mode or another mode.")
+    if not input_empty(pane.capture(reg.pane)):
+        raise refused(f"The input of {native_id} is not visibly empty: it may hold a draft.")
+    return reg
+
+
 def close(
     native_id: str,
     sessions_dir: Path,
@@ -92,36 +147,18 @@ def close(
 ) -> None:
     """Quit a running session. Raises NotClosed, saying what if anything was done, if it cannot."""
     pane = pane or Tmux()
-    reg = _registration(native_id, sessions_dir)
+    reg = ready(native_id, sessions_dir, pane, ancestry, _unchanged)
     if reg is None:
         raise _unchanged(f"{native_id} is not running.")
-    if reg.kind != "interactive":
-        raise _unchanged(f"{native_id} is a {reg.kind} session, not an interactive one.")
-    if reg.status != "idle":
-        raise _unchanged(f"{native_id} is {reg.status}: a turn is running.")
-    described = pane.describe(reg.pane) if reg.pane else None
-    if described is None:
-        raise _unchanged(
-            f"The tmux pane {reg.pane or '(none recorded)'} of {native_id} was not found."
-        )
-    pane_pid, in_mode = described
-    if not (ancestry or (lambda pid: _descends(pid, pane_pid)))(reg.pid):
-        raise _unchanged(f"Process {reg.pid} is not in tmux pane {reg.pane}.")
-    if in_mode:
-        raise _unchanged(f"Tmux pane {reg.pane} is in copy-mode or another mode.")
-    if not _input_empty(pane.capture(reg.pane)):
-        raise _unchanged(
-            f"The input of {native_id} is not visibly empty, so C-d could edit a draft."
-        )
 
     pane.send(reg.pane, "C-d")
-    if not _until(lambda: _asking_again(pane.capture(reg.pane)), 2.0):
+    if not until(lambda: _asking_again(pane.capture(reg.pane)), 2.0):
         raise NotClosed(
             f"One C-d was sent to {native_id}'s empty input, and it did not ask for a second,"
             " so none was sent. Nothing else has been changed."
         )
     pane.send(reg.pane, "C-d")
-    if not _until(lambda: not claude._alive(reg.pid), wait):
+    if not until(lambda: not claude._alive(reg.pid), wait):
         raise NotClosed(
             f"C-d C-d was sent to {native_id}, and it is still running after {wait:.0f}s."
         )
@@ -181,7 +218,7 @@ def _descends(pid: int, ancestor: int) -> bool:
     return False
 
 
-def _input_empty(screen: str) -> bool:
+def input_empty(screen: str) -> bool:
     """The last prompt line holds nothing, and sits alone between two rules."""
     lines = screen.rstrip("\n").splitlines()
     at = [i for i, line in enumerate(lines) if line.startswith(PROMPT)]
@@ -198,7 +235,7 @@ def _input_empty(screen: str) -> bool:
 
 
 def _asking_again(screen: str) -> bool:
-    return AGAIN in screen and _input_empty(screen)
+    return AGAIN in screen and input_empty(screen)
 
 
 def _complete(transcript: Path) -> bool:
@@ -212,7 +249,7 @@ def _complete(transcript: Path) -> bool:
     return True
 
 
-def _until(condition: Callable[[], bool], seconds: float) -> bool:
+def until(condition: Callable[[], bool], seconds: float) -> bool:
     deadline = time.monotonic() + seconds
     while True:
         if condition():

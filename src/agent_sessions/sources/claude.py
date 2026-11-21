@@ -91,11 +91,14 @@ class ClaudeSource:
     def leaf(self, path: Path) -> str:
         return leaf(_read(path))
 
-    def resume_command(self, native_id: str, fork: bool = False, remote: bool = False) -> str:
+    def resume_command(
+        self, native_id: str, fork: bool = False, remote: bool = False, prompt: str = ""
+    ) -> str:
         return (
             shlex.join([*self._account(), "claude", "-r", native_id])
             + (" --fork-session" if fork else "")
             + (" --remote-control" if remote else "")
+            + (f" {shlex.quote(prompt)}" if prompt else "")
         )
 
     def spent(self, path: Path) -> float:

@@ -36,7 +36,9 @@ class Source(Protocol):
         """
         ...
 
-    def resume_command(self, native_id: str, fork: bool = False, remote: bool = False) -> str:
+    def resume_command(
+        self, native_id: str, fork: bool = False, remote: bool = False, prompt: str = ""
+    ) -> str:
         """The command line that picks this session up, for a terminal to run.
 
         Each agent has its own, and nothing outside this package should have to
@@ -46,6 +48,8 @@ class Source(Protocol):
         `remote` asks for the session to be reachable from elsewhere. It still
         runs here — this is a command line for a pane on this machine — but the
         conversation is then had wherever the agent puts it.
+
+        `prompt` is submitted as the first message once it has been picked up.
         """
         ...
 
