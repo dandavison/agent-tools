@@ -345,3 +345,16 @@ def test_enter_sends_the_message_when_writing_one_and_resumes_otherwise() -> Non
 def test_esc_while_writing_a_message_goes_back_to_filtering() -> None:
     esc = bound(picker.latest_app().fzf_args())["esc"]
     assert "enable-search" in esc and "abort" in esc
+
+
+def test_a_message_reaches_send_as_one_argument() -> None:
+    """fzf fills placeholders into a transform command before running it, quoted for the shell.
+
+    Inside the echoed action those quotes would end the action's own, and the
+    message would be split into words. Escaped, they are filled in when fzf
+    runs the echoed action.
+    """
+    enter = bound(picker.latest_app().fzf_args())["enter"]
+    command = enter.removeprefix("transform:")
+    assert re.search(r"(?<!\\)\{[^}]*\}", command) is None
+    assert "\\{1}" in command and "\\{q}" in command
