@@ -10,6 +10,9 @@ picker starts sees the same fixtures. Configured by the environment:
                    for a large number of transcripts
   PICKER_REFRESH   seconds between the picker's checks for changed rows
   PICKER_PROJECT   the working tree of the one project wormhole knows, if any
+  PICKER_WATCH     a file whose change restarts the picker, in place of its code
+
+Each time the picker itself starts it adds a line to PICKER_HOME/starts.
 
 WORMHOLE_PORT points the picker at a stand-in for wormhole.
 """
@@ -44,6 +47,10 @@ if delay := float(os.environ.get("PICKER_DELAY", "0")):
 
 app = picker.latest_app()
 app.callback = [sys.executable, __file__]
+if watched := os.environ.get("PICKER_WATCH"):
+    app.restart_when_changed = [Path(watched)]
 if sys.argv[1:]:
     sys.exit(0 if app.dispatch(sys.argv[1:]) else 2)
+with (home / "starts").open("a") as starts:
+    starts.write("started\n")
 sys.exit(app.run("", {}))

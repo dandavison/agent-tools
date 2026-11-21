@@ -5,6 +5,7 @@ import shlex
 import sys
 from pathlib import Path
 
+import fzfui
 import pytest
 
 from agent_sessions import db, latest, picker, query
@@ -288,11 +289,17 @@ def test_an_idle_session_stands_out_from_a_busy_one(
 
 
 def test_latest_refreshes_itself_keeping_the_selected_session() -> None:
+    """By the session id, and only through refreshes: tracking makes fzf drop typing meanwhile."""
     app = picker.latest_app()
     assert app.refresh_every == picker.LATEST_REFRESH
-    args = app.fzf_args()
-    assert "--track" in args
-    assert args[args.index("--id-nth") + 1] == "1"
+    assert app.track == "1"
+    assert "--track" not in app.fzf_args()
+
+
+def test_latest_restarts_when_its_code_or_fzfuis_changes() -> None:
+    watched = picker.latest_app().restart_when_changed
+    assert Path(picker.__file__).parent in watched
+    assert Path(fzfui.__file__).parent in watched
 
 
 # --- rows as aligned columns -----------------------------------------------------

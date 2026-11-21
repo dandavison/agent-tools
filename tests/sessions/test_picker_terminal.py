@@ -253,3 +253,22 @@ def test_enter_asks_wormhole_to_focus_a_running_session(start, wormhole, tmp_pat
     picker.key("Enter")
     picker.until(lambda: asked, "a request to wormhole")
     assert asked[0]["pid"] == str(os.getpid())
+
+
+def test_a_change_to_its_code_restarts_the_picker_as_it_was(start, tmp_path: Path) -> None:
+    """A picker runs for days; after an upgrade its rows must still be shown as they are made."""
+    watched = tmp_path / "code.py"
+    watched.write_text("")
+    picker = start(PICKER_WATCH=str(watched), PICKER_REFRESH="0.3")
+    picker.key("M-w")
+    picker.type("newer")
+    picker.until(lambda: picker.screen().rstrip().endswith("p"), "work turned off")
+    later = time.time() + 60
+    os.utime(watched, (later, later))
+    starts = tmp_path / "starts"
+    picker.until(lambda: starts.read_text().count("started") == 2, "a restart")
+    picker.until(lambda: "the newer question" in picker.screen(), "the rows")
+    screen = picker.screen()
+    assert "> newer" in screen
+    assert screen.rstrip().endswith("p")
+    assert "the older question" not in screen
