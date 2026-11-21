@@ -15,6 +15,7 @@ expected the close is refused rather than guessed at.
 """
 
 import os
+import re
 import subprocess
 import time
 from collections.abc import Callable
@@ -219,7 +220,11 @@ def _descends(pid: int, ancestor: int) -> bool:
 
 
 def input_empty(screen: str) -> bool:
-    """The last prompt line holds nothing, and sits alone between two rules."""
+    """The last prompt line holds nothing, and sits alone between two rules.
+
+    The rule above may carry the session's title, as `──── title ─`, which
+    Claude draws there once the session has one.
+    """
     lines = screen.rstrip("\n").splitlines()
     at = [i for i, line in enumerate(lines) if line.startswith(PROMPT)]
     if not at:
@@ -227,11 +232,20 @@ def input_empty(screen: str) -> bool:
     i = at[-1]
     if i == 0 or i + 1 >= len(lines):
         return False
+    return (
+        _rule(lines[i - 1], titled=True)
+        and _rule(lines[i + 1])
+        and not lines[i][len(PROMPT) :].strip()
+    )
 
-    def rule(line: str) -> bool:
-        return bool(line.strip()) and set(line.strip()) == {RULE}
 
-    return rule(lines[i - 1]) and rule(lines[i + 1]) and not lines[i][len(PROMPT) :].strip()
+def _rule(line: str, titled: bool = False) -> bool:
+    """A line of RULE, or with `titled`, also one with a title set into it."""
+    return (TITLED_RULE if titled else BARE_RULE).fullmatch(line.strip()) is not None
+
+
+BARE_RULE = re.compile(f"{RULE}+")
+TITLED_RULE = re.compile(f"{RULE}+( .+ {RULE}+)?")
 
 
 def _asking_again(screen: str) -> bool:
