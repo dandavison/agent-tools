@@ -1,0 +1,189 @@
+"""The latest picker driven in a terminal: real fzf in tmux, typed at like a person.
+
+What the session commands are asked to do is recorded rather than done, so no
+session is touched. These catch what the fzf command line alone cannot show:
+keys fzf ignores, actions that never run, arguments split by the shell.
+"""
+
+import os
+import shutil
+import subprocess
+import sys
+import time
+from collections.abc import Iterator
+from datetime import UTC, datetime
+from pathlib import Path
+
+import orjson
+import pytest
+from conftest import assistant, text_block, user
+
+from agent_sessions.sources.claude import encode
+
+pytestmark = pytest.mark.skipif(
+    not (shutil.which("tmux") and shutil.which("fzf")), reason="needs tmux and fzf"
+)
+
+HARNESS = Path(__file__).with_name("picker-under-test")
+NOW = int(time.time())
+
+
+def native(n: int) -> str:
+    return f"{n:08d}-0000-0000-0000-000000000000"
+
+
+def transcript(root: Path, cwd: Path, n: int, said: str, at: int) -> None:
+    path = root / encode(str(cwd)) / f"{native(n)}.jsonl"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    stamp = datetime.fromtimestamp(at, UTC).isoformat().replace("+00:00", "Z")
+    kw = {"sessionId": native(n), "cwd": str(cwd), "timestamp": stamp}
+    records = [user("u1", None, said, **kw), assistant("a1", "u1", [text_block("ok")], **kw)]
+    path.write_bytes(b"\n".join(orjson.dumps(r) for r in records))
+    os.utime(path, (at, at))
+
+
+class Picker:
+    """The picker running in its own tmux server."""
+
+    def __init__(self, tmp_path: Path, env: dict[str, str]) -> None:
+        self.log = tmp_path / "asked"
+        self.socket = f"picker-test-{os.getpid()}-{id(self)}"
+        stub = tmp_path / "agent-sessions"
+        stub.write_text(
+            "#!/bin/sh\n"
+            'case "$1" in send|resume) ;; *) exit 0 ;; esac\n'
+            f'{{ echo "$#"; for a in "$@"; do echo "$a"; done; }} >> {self.log}\n'
+        )
+        stub.chmod(0o755)
+        environment = {
+            k: v
+            for k, v in os.environ.items()
+            if k not in ("CLAUDECODE", "CLAUDE_CODE", "AI_AGENT", "TMUX", "FZF_DEFAULT_OPTS")
+        } | {"PICKER_HOME": str(tmp_path), "PICKER_SESSIONS": str(stub), **env}
+        self.tmux(
+            "new-session",
+            "-d",
+            "-x",
+            "160",
+            "-y",
+            "30",
+            f"{sys.executable} {HARNESS}",
+            env=environment,
+        )
+        self.until(lambda: "title of" in self.screen() or "ok" in self.screen(), "the rows")
+
+    def tmux(self, *args: str, env: dict[str, str] | None = None) -> str:
+        return subprocess.run(
+            ["tmux", "-L", self.socket, *args],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=10,
+            env=env,
+        ).stdout
+
+    def screen(self) -> str:
+        return self.tmux("capture-pane", "-p")
+
+    def key(self, *keys: str) -> None:
+        self.tmux("send-keys", *keys)
+        time.sleep(0.2)
+
+    def type(self, text: str, pause: float = 0.08) -> None:
+        """One character at a time, as a person types."""
+        for ch in text:
+            self.tmux("send-keys", "-l", ch)
+            time.sleep(pause)
+
+    def asked(self) -> list[list[str]]:
+        """Each command the picker ran in place of `agent sessions`, as its arguments."""
+        if not self.log.exists():
+            return []
+        lines, commands = self.log.read_text().splitlines(), []
+        while lines:
+            n = int(lines.pop(0))
+            commands.append(lines[:n])
+            lines = lines[n:]
+        return commands
+
+    def until(self, condition, what: str, seconds: float = 10.0) -> None:
+        deadline = time.monotonic() + seconds
+        while not condition():
+            if time.monotonic() > deadline:
+                raise AssertionError(f"no {what} after {seconds}s:\n{self.screen()}")
+            time.sleep(0.1)
+
+    def close(self) -> None:
+        self.tmux("kill-server")
+
+
+@pytest.fixture
+def start(tmp_path: Path) -> Iterator:
+    cwd = tmp_path / "src" / "wormhole"
+    cwd.mkdir(parents=True)
+    transcript(tmp_path / "work" / "projects", cwd, 1, "the older question", NOW - 600)
+    transcript(tmp_path / "personal" / "projects", cwd, 2, "the newer question", NOW - 60)
+    started: list[Picker] = []
+
+    def starting(**env: str) -> Picker:
+        started.append(Picker(tmp_path, env))
+        return started[-1]
+
+    yield starting
+    for picker in started:
+        picker.close()
+
+
+def test_enter_resumes_the_selected_session(start) -> None:
+    picker = start()
+    picker.key("Enter")
+    picker.until(picker.asked, "resume")
+    assert picker.asked() == [["resume", f"claude-personal:{native(2)}"]]
+
+
+def test_alt_s_sends_what_was_typed_as_one_message(start) -> None:
+    picker = start()
+    picker.key("Down")
+    picker.key("M-s")
+    picker.type("p and w (at the bottom) should toggle")
+    picker.key("Enter")
+    picker.until(picker.asked, "send")
+    assert picker.asked() == [
+        ["send", f"claude:{native(1)}", "p and w (at the bottom) should toggle"]
+    ]
+
+
+def test_the_message_is_edited_with_readline_keys(start) -> None:
+    picker = start()
+    picker.key("M-s")
+    picker.type("the quick brown")
+    picker.key("C-w")
+    picker.type("fox")
+    picker.key("C-a")
+    picker.key("C-k")
+    picker.type("final message")
+    picker.key("Enter")
+    picker.until(picker.asked, "send")
+    assert picker.asked()[0][2] == "final message"
+
+
+def test_typing_while_the_list_refreshes_loses_nothing(start) -> None:
+    """Reading the rows is slow when there are many transcripts; refreshes must not eat keys."""
+    picker = start(PICKER_DELAY="0.8", PICKER_REFRESH="0.3")
+    picker.key("M-s")
+    message = "every key typed while the list keeps refreshing arrives"
+    picker.type(message)
+    picker.key("Enter")
+    picker.until(picker.asked, "send", seconds=15)
+    assert picker.asked()[0][2] == message
+
+
+def test_esc_while_writing_a_message_sends_nothing_and_goes_back(start) -> None:
+    picker = start()
+    picker.key("M-s")
+    picker.type("never mind")
+    picker.key("Escape")
+    picker.until(lambda: "send>" not in picker.screen(), "return to filtering")
+    picker.key("Enter")
+    picker.until(picker.asked, "resume")
+    assert [command[0] for command in picker.asked()] == ["resume"]
