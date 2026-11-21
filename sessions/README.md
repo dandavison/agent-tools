@@ -47,6 +47,11 @@ the personal and work accounts on and off (shown as p and w at the bottom),
 alt-m switches to stemmed word matching, ctrl-s filters the rows shown, and
 alt-h lists the keys. The index is synced in the background while you type.
 
+`latest` at a terminal opens a picker of the sessions most recently active,
+read from the transcripts as `/latest` is. Enter resumes one, alt-x closes it,
+alt-t transfers it to the other account, alt-p and alt-w turn the accounts on
+and off, and ctrl-r rereads the transcripts.
+
 ## Web UI
 
 `agent sessions serve` — browser view of the index, resume by click.

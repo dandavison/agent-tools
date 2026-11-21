@@ -1,12 +1,17 @@
-"""Searching sessions interactively: type, see the matching turns, resume one.
+"""Pickers over sessions in fzf: searching them, and the ones most recently active.
 
-fzf reruns the search on every keystroke, through fzfui's live mode. A row is a
-turn, so one session can appear several times; enter resumes the session, and
-alt-enter resumes at the turn instead, which forks.
+`search`: fzf reruns the search on every keystroke, through fzfui's live mode. A
+row is a turn, so one session can appear several times; enter resumes the
+session, and alt-enter resumes at the turn instead, which forks.
 
-fzf calls back into this module for the rows, so it is runnable. Filters given
-on the command line reach those callbacks through an environment variable, and
-what the toggles control is fzfui's state.
+`latest`: the sessions most recently active, read from the transcripts by the
+same code as the web page, one row per session, filtered by fzf as usual.
+
+Both have the same account toggles, the same columns for a session, and the
+same keys for reading a session and copying its id. fzf calls back into this
+module for the rows, so it is runnable, with the picker's name as its first
+argument. Filters given on the command line reach those callbacks through an
+environment variable, and what the toggles control is fzfui's state.
 """
 
 import json
@@ -19,15 +24,18 @@ from dataclasses import asdict, replace
 
 from fzfui import Config, Live
 
-from agent_sessions import db, display, query
+from agent_sessions import db, display, latest, query
 
 SESSIONS = f"{shlex.quote(sys.executable)} -m agent_sessions.cli"
 
 FILTERS = "AGENT_SESSIONS_PICKER"
 
-ACCOUNTS = {"both": "work + personal", "claude": "work", "claude-personal": "personal"}
+ACCOUNTS = {"claude": "work", "claude-personal": "personal"}
 
-BOLD, DIM, HIGHLIGHT, RESET = "\x1b[1m", "\x1b[2m", "\x1b[1;33m", "\x1b[0m"
+# More than a terminal shows, so that typing to filter them finds something.
+LATEST_LIMIT = 30
+
+BOLD, DIM, GREEN, HIGHLIGHT, RESET = "\x1b[1m", "\x1b[2m", "\x1b[32m", "\x1b[1;33m", "\x1b[0m"
 
 
 def build(here: str | None, words: bool = False) -> Live:
@@ -36,16 +44,7 @@ def build(here: str | None, words: bool = False) -> Live:
         f"{SESSIONS} cat {{1}} --highlight {{q}} 2>/dev/null"
         f" || {SESSIONS} cat {{2}} --last 2>/dev/null"
     )
-    app = Live(
-        callback=[sys.executable, "-m", "agent_sessions.picker"],
-        config=Config(
-            delimiter="\t",
-            preview_command=preview,
-            preview_window="up,60%,wrap,border-bottom",
-            fzf_options=["--with-nth", "3..", "--no-hscroll"],
-        ),
-        footer_separator=" ",
-    )
+    app = _new("search", preview)
     app.items(_items)
     # The mode line shows the project when limited to one, then p and w for
     # the accounts searched, then "words" when matching is by word.
@@ -56,20 +55,7 @@ def build(here: str | None, words: bool = False) -> Live:
         label=lambda v: v,
         description="Every project / this project",
     )
-    app.toggle(
-        "personal",
-        key="alt-p",
-        values=["on", "off"],
-        label=lambda v: "p" if v == "on" else "",
-        description="Search the personal account or not",
-    )
-    app.toggle(
-        "work",
-        key="alt-w",
-        values=["on", "off"],
-        label=lambda v: "w" if v == "on" else "",
-        description="Search the work account or not",
-    )
+    _account_toggles(app)
     app.toggle(
         "match",
         key="alt-m",
@@ -79,15 +65,32 @@ def build(here: str | None, words: bool = False) -> Live:
     )
     app.bind("enter", f"become({SESSIONS} resume {{2}})", "Resume the session where it is now")
     app.bind("alt-enter", f"become({SESSIONS} resume {{1}})", "Resume at this turn (forks)")
-    app.bind("alt-o", f"execute({SESSIONS} cat {{2}} | less -R)", "Read the whole session")
-    app.bind(
-        "alt-c",
-        f"execute-silent({shlex.quote(sys.executable)} -c"
-        f" 'import sys, fzfui; fzfui.copy_to_clipboard(sys.argv[1])' {{1}})",
-        "Copy ID@POINT",
-    )
+    _session_keys(app, copied="ID@POINT")
     app.background(f"{SESSIONS} sync -q")
     return app
+
+
+def latest_app() -> Live:
+    """The fzf app over the sessions most recently active."""
+    app = _new("latest", f"{SESSIONS} cat {{1}} --last 2>/dev/null")
+    app.filtering = True
+    app.items(lambda _, state: latest_rows(state, LATEST_LIMIT))
+    _account_toggles(app)
+    app.bind("enter", f"become({SESSIONS} resume {{1}})", "Resume the session where it is now")
+    reload = app.reload_action()
+    # Each says whether it happened, so its output is left on screen until a key.
+    for key, verb, what in (
+        ("alt-x", "close", "Quit the session, as C-d C-d would, if it is idle"),
+        ("alt-t", "transfer", "Move the session to the other account"),
+    ):
+        app.bind(key, f"execute({SESSIONS} {verb} {{1}}; read -rsn1)+{reload}", what)
+    app.bind("ctrl-r", reload, "Reread the transcripts")
+    _session_keys(app, copied="ID")
+    return app
+
+
+def run_latest(agent: str | None) -> int:
+    return latest_app().run("", _accounts_shown(agent))
 
 
 def run(
@@ -102,11 +105,7 @@ def run(
     os.environ[FILTERS] = json.dumps(
         {"filters": asdict(filters), "limit": limit, "here": here, "words": words}
     )
-    values = {
-        "scope": here if here and here_only else "",
-        "personal": "off" if agent == "claude" else "on",
-        "work": "off" if agent == "claude-personal" else "on",
-    }
+    values = {"scope": here if here and here_only else ""} | _accounts_shown(agent)
     return build(here, words).run(initial_query, values)
 
 
@@ -117,11 +116,7 @@ def rows(
 
     An empty query lists the most recent sessions, whose rows have no point.
     """
-    accounts = [
-        agent
-        for agent, toggle in (("claude-personal", "personal"), ("claude", "work"))
-        if state.get(toggle, "on") == "on"
-    ]
+    accounts = _accounts(state)
     if not accounts:
         return []
     filters = replace(
@@ -144,6 +139,20 @@ def rows(
     ]
 
 
+def latest_rows(state: dict[str, str], limit: int) -> list[str]:
+    """fzf's lines for the latest sessions: `ID`, `ID` again and what is shown."""
+    accounts = _accounts(state)
+    if not accounts:
+        return []
+    return [
+        f"{f.session['id']}\t{f.session['id']}\t"
+        + _columns(f.session, f.active_at)
+        + (f"  {GREEN}● {f.running}{RESET}" if f.running else "")
+        + f"  {' '.join(f.last.split())[:300]}"
+        for f in latest.latest(accounts, limit)
+    ]
+
+
 def highlighted(text: str) -> list[str]:
     """What to mark in a match: the query's words and phrases, without FTS syntax."""
     return [
@@ -160,12 +169,70 @@ def highlight(text: str, needles: list[str], after: str = RESET) -> str:
     return pattern.sub(lambda m: f"{HIGHLIGHT}{m.group(0)}{after}", text)
 
 
-def _row(s: dict, at: str, snippet: str, needles: list[str]) -> str:
+def _new(name: str, preview: str) -> Live:
+    return Live(
+        callback=[sys.executable, "-m", "agent_sessions.picker", name],
+        config=Config(
+            delimiter="\t",
+            preview_command=preview,
+            preview_window="up,60%,wrap,border-bottom",
+            fzf_options=["--with-nth", "3..", "--no-hscroll"],
+        ),
+        footer_separator=" ",
+    )
+
+
+def _account_toggles(app: Live) -> None:
+    """alt-p and alt-w turn each account on and off, shown as p and w on the mode line."""
+    for name, key, letter in (("personal", "alt-p", "p"), ("work", "alt-w", "w")):
+        app.toggle(
+            name,
+            key=key,
+            values=["on", "off"],
+            label=lambda v, letter=letter: letter if v == "on" else "",
+            description=f"Show the {name} account or not",
+        )
+
+
+def _accounts_shown(agent: str | None) -> dict[str, str]:
+    """The account toggles' first values, for both accounts or the one asked for."""
+    return {
+        "personal": "off" if agent == "claude" else "on",
+        "work": "off" if agent == "claude-personal" else "on",
+    }
+
+
+def _accounts(state: dict[str, str]) -> list[str]:
+    """The agents whose account toggle is on."""
+    return [
+        agent
+        for agent, toggle in (("claude-personal", "personal"), ("claude", "work"))
+        if state.get(toggle, "on") == "on"
+    ]
+
+
+def _session_keys(app: Live, copied: str) -> None:
+    """Reading the row's session, and copying field 1, which is `copied`."""
+    app.bind("alt-o", f"execute({SESSIONS} cat {{2}} | less -R)", "Read the whole session")
+    app.bind(
+        "alt-c",
+        f"execute-silent({shlex.quote(sys.executable)} -c"
+        f" 'import sys, fzfui; fzfui.copy_to_clipboard(sys.argv[1])' {{1}})",
+        f"Copy {copied}",
+    )
+
+
+def _columns(s: dict, when: int | None) -> str:
+    """A session's account, project, age and title, the same in every picker."""
     account = ACCOUNTS.get(s["agent"], s["agent"])[:4]
-    shown = (
-        f"{DIM}{account:<4} {(s['project'] or ''):<20.20} {display.ago(s['ended_at']):>8}{RESET}"
+    return (
+        f"{DIM}{account:<4} {(s['project'] or ''):<20.20} {display.ago(when):>8}{RESET}"
         f"  {BOLD}{(s['title'] or '')[:50]}{RESET}"
     )
+
+
+def _row(s: dict, at: str, snippet: str, needles: list[str]) -> str:
+    shown = _columns(s, s["ended_at"])
     if snippet:
         shown += f"  {highlight(' '.join(snippet.split()), needles)}"
     return f"{at}\t{s['id']}\t{shown}"
@@ -180,6 +247,16 @@ def _items(text: str, state: dict[str, str]) -> list[str]:
 
 if __name__ == "__main__":
     settings = json.loads(os.environ.get(FILTERS, "{}"))
-    app = build(settings.get("here"), settings.get("words", False))
-    if not app.dispatch(sys.argv[1:]):
-        sys.exit(f"usage: {sys.argv[0]} is called back by fzf; run `agent sessions search`.")
+    name, *callback = sys.argv[1:] or [""]
+    app = (
+        latest_app()
+        if name == "latest"
+        else build(settings.get("here"), settings.get("words", False))
+        if name == "search"
+        else None
+    )
+    if app is None or not app.dispatch(callback):
+        sys.exit(
+            f"usage: {sys.argv[0]} is called back by fzf;"
+            " run `agent sessions search` or `agent sessions latest`."
+        )

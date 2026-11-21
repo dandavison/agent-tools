@@ -386,8 +386,19 @@ def latest_sessions(account: str, limit: int, fmt: str | None, as_json: bool, qu
 
     Read from the transcripts, not the index, so a session still running is
     shown as it is now.
+
+    Typed at a terminal, with no --json, -q or --format, it opens an fzf picker
+    instead: enter resumes the session, alt-x closes it, alt-t transfers it to
+    the other account, alt-p and alt-w turn the accounts on and off (shown as p
+    and w on the bottom line), ctrl-r rereads the transcripts, alt-h lists the
+    keys.
     """
     out = renderer(fmt, as_json, quiet)
+    if not (fmt or as_json or quiet) and _at_terminal():
+        code = picker.run_latest(agent=None if account == "all" else latest.ACCOUNTS[account])
+        if code:
+            sys.exit(code)
+        return
     agents = list(latest.ACCOUNTS.values()) if account == "all" else [latest.ACCOUNTS[account]]
     found = latest.latest(agents, limit)
     _report(
