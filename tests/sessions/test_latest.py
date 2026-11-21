@@ -5,6 +5,7 @@ session being looked at is usually one still being written to.
 """
 
 import os
+import shlex
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -13,7 +14,7 @@ import orjson
 import pytest
 from conftest import assistant, text_block, tool_use, user
 
-from agent_sessions import cli, db, index, web, wormhole
+from agent_sessions import cli, db, index, operations, web, wormhole
 from agent_sessions.models import Running
 from agent_sessions.sources.claude import ClaudeSource, encode
 
@@ -284,3 +285,40 @@ def test_a_sync_that_must_not_wait_is_refused_while_another_runs(syncing: None) 
 def test_the_lock_is_released_when_a_sync_ends(accounts: dict[str, Path]) -> None:
     index.sync(db.connect(), wait=False)
     index.sync(db.connect(), wait=False)
+
+
+# --- sending a message --------------------------------------------------------
+
+
+def test_sending_to_a_session_not_running_resumes_it_with_the_message(
+    accounts: dict[str, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[dict] = []
+    monkeypatch.setattr(wormhole, "run", lambda **kw: calls.append(kw))
+    assert cli.run(["send", f"claude:{native(6)}", "hello there"]) == 0
+    assert calls[0]["command"].endswith(shlex.join(["claude", "-r", native(6), "hello there"]))
+
+
+def test_sending_to_a_running_session_pastes_it_into_its_pane(
+    accounts: dict[str, Path], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    sent: list[tuple[str, str]] = []
+    monkeypatch.setattr(
+        operations.claude_send,
+        "send",
+        lambda native, sessions, message: sent.append((native, message)),
+    )
+    assert cli.run(["send", f"claude:{native(6)}", "yes, go ahead"]) == 0
+    assert sent == [(native(6), "yes, go ahead")]
+    assert "Sent" in capsys.readouterr().out
+
+
+def test_a_refused_send_is_an_error_saying_why(
+    accounts: dict[str, Path], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def refuse(native: str, sessions: Path, message: str) -> None:
+        raise operations.claude_send.NotSent("It is busy. Nothing has been changed.")
+
+    monkeypatch.setattr(operations.claude_send, "send", refuse)
+    assert cli.run(["send", f"claude:{native(6)}", "hi"]) == cli.EXIT_USAGE
+    assert "busy" in capsys.readouterr().err

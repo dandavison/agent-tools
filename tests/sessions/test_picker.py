@@ -251,10 +251,6 @@ def test_latest_mode_line_and_account_toggles_are_those_of_search() -> None:
     assert "_toggle work" in bound(args)["alt-w"]
 
 
-def test_latest_enter_resumes_the_session() -> None:
-    assert bound(picker.latest_app().fzf_args())["enter"] == f"become({SESSIONS} resume {{1}})"
-
-
 def test_latest_closes_and_transfers_then_reloads() -> None:
     app = picker.latest_app()
     keys = bound(app.fzf_args())
@@ -328,3 +324,24 @@ def test_the_preview_takes_most_of_the_screen() -> None:
     for app in (picker.build(here=None), picker.latest_app()):
         args = app.fzf_args()
         assert args[args.index("--preview-window") + 1].startswith("up,70%")
+
+
+# --- sending a message from the latest picker -----------------------------------
+
+
+def test_alt_s_turns_the_input_line_into_a_message_to_the_selected_session() -> None:
+    keys = bound(picker.latest_app().fzf_args())
+    assert "disable-search" in keys["alt-s"]
+    assert f"change-prompt({picker.SEND_PROMPT})" in keys["alt-s"]
+
+
+def test_enter_sends_the_message_when_writing_one_and_resumes_otherwise() -> None:
+    enter = bound(picker.latest_app().fzf_args())["enter"]
+    assert f"{SESSIONS} send {{1}} {{q}}" in enter
+    assert "refresh-preview" in enter
+    assert f"become({SESSIONS} resume {{1}})" in enter
+
+
+def test_esc_while_writing_a_message_goes_back_to_filtering() -> None:
+    esc = bound(picker.latest_app().fzf_args())["esc"]
+    assert "enable-search" in esc and "abort" in esc

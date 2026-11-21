@@ -1,10 +1,16 @@
-"""Builders for Claude Code transcript records, shaped like the real thing."""
+"""Builders for Claude Code transcript records, shaped like the real thing, and a fake
+running session in a tmux pane."""
 
+import os
+import subprocess
+from pathlib import Path
 from typing import Any
 
+import orjson
 import pytest
 
 from agent_sessions import limits
+from agent_sessions.sources import claude_close
 
 SESSION = "7e90a7c6-ce43-4dfd-9d7c-8eb01ac7ccf2"
 
@@ -149,3 +155,77 @@ def _own_ledger(tmp_path, monkeypatch):
     monkeypatch.setattr(limits, "HOME", tmp_path)
     monkeypatch.setattr(limits, "BREAKER", tmp_path / "tripped")
     monkeypatch.setattr(limits, "LEDGER", tmp_path / "spending.jsonl")
+
+
+# --- a running Claude session in a tmux pane, faked -----------------------------
+#
+# What the fake does with each key is what a real Claude was seen to do: C-d on
+# an empty input asks for a second, a second exits, and C-d on a draft deletes
+# the character under the cursor.
+
+NATIVE = "7e90a7c6-ce43-4dfd-9d7c-8eb01ac7ccf2"
+RULE = "─" * 40
+
+
+def screen(draft: str = "", hint: str = "") -> str:
+    return "\n".join(["some output", RULE, f"❯ {draft}", RULE, f"  {hint}", "  status line"])
+
+
+class FakePane:
+    def __init__(self, process: subprocess.Popen, registration: Path, draft: str = "") -> None:
+        self.process = process
+        self.registration = registration
+        self.draft = draft
+        self.hint = ""
+        self.sent: list[str] = []
+        self.in_mode = False
+        self.pane_pid = os.getpid()
+
+    def describe(self, pane: str) -> tuple[int, bool] | None:
+        return (self.pane_pid, self.in_mode) if pane == "%48" else None
+
+    def capture(self, pane: str) -> str:
+        return screen(self.draft, self.hint)
+
+    def send(self, pane: str, key: str) -> None:
+        self.sent.append(key)
+        if self.draft:
+            self.draft = self.draft[:-1]
+        elif self.hint:
+            self.registration.unlink()
+            self.process.terminate()
+            self.process.wait()
+        else:
+            self.hint = "Press Ctrl-D again to exit"
+
+
+@pytest.fixture
+def session(tmp_path: Path):
+    """A process standing in for Claude, registered the way Claude registers itself."""
+    process = subprocess.Popen(["sleep", "60"])
+    sessions = tmp_path / "sessions"
+    sessions.mkdir()
+    registration = sessions / f"{process.pid}.json"
+    registration.write_bytes(
+        orjson.dumps(
+            {
+                "pid": process.pid,
+                "sessionId": NATIVE,
+                "status": "idle",
+                "kind": "interactive",
+                "tmux": "0:@41.%48",
+                "procStart": claude_close.started(process.pid),
+            }
+        )
+    )
+    transcript = tmp_path / f"{NATIVE}.jsonl"
+    transcript.write_bytes(b'{"type": "user"}\n')
+    yield {
+        "process": process,
+        "sessions": sessions,
+        "registration": registration,
+        "transcript": transcript,
+    }
+    if process.poll() is None:
+        process.terminate()
+        process.wait()

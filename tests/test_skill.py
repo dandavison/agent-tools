@@ -34,3 +34,7 @@ def test_reference_leaves_out_the_control_channel() -> None:
     for command in ["issue", "attend"]:
         assert f"### `agent sessions {command}" not in text, command
     assert "--attend" not in text
+
+
+def test_sending_a_message_into_a_session_is_not_offered_to_agents() -> None:
+    assert "agent sessions send" not in reference()
