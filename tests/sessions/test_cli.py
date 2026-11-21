@@ -224,20 +224,18 @@ def test_query_filters_reach_the_index(indexed: Path, run) -> None:
     assert run("search", "relocating", "-p", "temporal")[0] == cli.EXIT_NO_RESULTS
 
 
-def test_search_is_scoped_to_the_project_it_is_run_in(
+def test_search_covers_every_project_by_default(
     indexed: Path, run, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(cli.wormhole, "project_at", lambda path: "temporal")
-    code, _, err = run("search", "relocating")
-    assert code == cli.EXIT_NO_RESULTS
-    assert "temporal" in err and "-A" in err
+    assert run("search", "relocating")[0] == 0
 
 
-def test_search_all_projects_widens_the_scope(
+def test_search_here_limits_to_the_project_run_in(
     indexed: Path, run, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(cli.wormhole, "project_at", lambda path: "temporal")
-    assert run("search", "relocating", "-A")[0] == 0
+    assert run("search", "relocating", "--here")[0] == cli.EXIT_NO_RESULTS
 
 
 def test_a_project_given_overrides_the_one_run_in(
@@ -293,19 +291,16 @@ def test_the_query_given_is_where_the_picker_starts(indexed: Path, run, picked: 
     assert picked[0]["words"] is True
 
 
-def test_the_picker_starts_in_the_project_run_in_and_can_widen(
+def test_the_picker_starts_with_every_project_and_knows_the_one_run_in(
     indexed: Path, run, picked: list[dict], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(cli.wormhole, "project_at", lambda path: "temporal")
     run("search")
-    run("search", "-A")
-    run("search", "-p", "wormhole")
-    assert [c["scopes"] for c in picked] == [["temporal", ""], ["", "temporal"], ["wormhole", ""]]
-
-
-def test_the_picker_from_no_project_has_one_scope(indexed: Path, run, picked: list[dict]) -> None:
-    run("search")
-    assert picked[0]["scopes"] == [""]
+    run("search", "--here")
+    assert [(c["here"], c["here_only"]) for c in picked] == [
+        ("temporal", False),
+        ("temporal", True),
+    ]
 
 
 def test_asking_for_a_format_lists_rather_than_picks(

@@ -52,7 +52,7 @@ def conn(tmp_path: Path):
     return conn
 
 
-STATE = {"scope": "", "accounts": "both", "match": "substring"}
+STATE = {"scope": "", "personal": "on", "work": "on", "match": "substring"}
 
 PLAIN = re.compile(r"\x1b\[[0-9;]*m")
 
@@ -92,9 +92,12 @@ def test_scope_narrows_to_a_project(conn) -> None:
 
 
 def test_accounts_narrow_to_one(conn) -> None:
-    assert [r[1] for r in rows(conn, "worktrees", accounts="claude-personal")] == [
-        "claude-personal:p1"
-    ]
+    assert [r[1] for r in rows(conn, "worktrees", work="off")] == ["claude-personal:p1"]
+    assert [r[1] for r in rows(conn, "worktrees", personal="off")] == ["claude:w1"]
+
+
+def test_no_account_finds_nothing(conn) -> None:
+    assert rows(conn, "worktrees", personal="off", work="off") == []
 
 
 def test_the_account_is_shown(conn) -> None:
@@ -126,39 +129,41 @@ def bound(args: list[str]) -> dict[str, str]:
 
 
 def test_enter_resumes_the_session_and_alt_enter_the_turn() -> None:
-    keys = bound(picker.build(scopes=["wormhole", ""]).fzf_args())
+    keys = bound(picker.build(here="wormhole").fzf_args())
     assert keys["enter"] == f"become({SESSIONS} resume {{2}})"
     assert keys["alt-enter"] == f"become({SESSIONS} resume {{1}})"
 
 
 def test_the_preview_is_the_turn_with_the_match_in_view() -> None:
-    args = picker.build(scopes=[""]).fzf_args()
+    args = picker.build(here=None).fzf_args()
     preview = args[args.index("--preview") + 1]
     assert f"{SESSIONS} cat {{1}} --highlight {{q}}" in preview
 
 
-def test_the_scope_starts_at_the_project_given_and_can_widen() -> None:
-    args = picker.build(scopes=["wormhole", ""]).fzf_args()
-    assert "project: wormhole" in args[args.index("--footer") + 1]
-    assert "alt-p" in bound(args)
+def test_the_mode_line_shows_the_accounts_searched() -> None:
+    args = picker.build(here="wormhole").fzf_args()
+    assert args[args.index("--footer") + 1] == "p w"
 
 
-def test_with_one_scope_there_is_nothing_to_toggle() -> None:
-    args = picker.build(scopes=[""]).fzf_args()
-    assert "all projects" in args[args.index("--footer") + 1]
-    assert "alt-p" not in bound(args)
+def test_alt_dot_limits_to_the_project_run_in() -> None:
+    assert "_toggle scope" in bound(picker.build(here="wormhole").fzf_args())["alt-."]
+
+
+def test_outside_a_project_there_is_no_project_to_limit_to() -> None:
+    assert "alt-." not in bound(picker.build(here=None).fzf_args())
 
 
 def test_accounts_and_matching_are_toggles() -> None:
-    keys = bound(picker.build(scopes=[""]).fzf_args())
-    assert "_toggle accounts" in keys["alt-a"]
-    assert "_toggle match" in keys["alt-w"]
+    keys = bound(picker.build(here=None).fzf_args())
+    assert "_toggle personal" in keys["alt-p"]
+    assert "_toggle work" in keys["alt-w"]
+    assert "_toggle match" in keys["alt-m"]
 
 
 def test_the_index_is_brought_up_to_date_while_searching() -> None:
-    assert f"{SESSIONS} sync -q" in picker.build(scopes=[""])._background
+    assert f"{SESSIONS} sync -q" in picker.build(here=None)._background
 
 
 def test_typing_does_not_lose_line_editing_keys() -> None:
-    keys = bound(picker.build(scopes=["wormhole", ""]).fzf_args())
+    keys = bound(picker.build(here="wormhole").fzf_args())
     assert not {"ctrl-a", "ctrl-e", "ctrl-w", "ctrl-u", "ctrl-f", "ctrl-b"} & set(keys)
