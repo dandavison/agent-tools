@@ -21,7 +21,9 @@ import shlex
 import sqlite3
 import sys
 from dataclasses import asdict, replace
+from pathlib import Path
 
+import fzfui
 from fzfui import Config, Live
 
 from agent_sessions import db, display, index, latest, query, resume
@@ -96,7 +98,10 @@ def latest_app() -> Live:
     app.filtering = True
     app.refresh_every = LATEST_REFRESH
     # A refresh reorders the rows; the cursor stays on the session it was on.
-    app.config.fzf_options += ["--track", "--id-nth", "1"]
+    app.track = "1"
+    # The picker runs for days in its own window, and its fzf keeps the
+    # bindings it started with while its callbacks run the code as it is now.
+    app.restart_when_changed = [Path(__file__).parent, Path(fzfui.__file__).parent]
     app.items(lambda _, state: latest_rows(state, LATEST_LIMIT))
     _account_toggles(app)
     _send_mode(app)

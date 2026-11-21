@@ -272,3 +272,15 @@ def test_a_change_to_its_code_restarts_the_picker_as_it_was(start, tmp_path: Pat
     assert "> newer" in screen
     assert screen.rstrip().endswith("p")
     assert "the older question" not in screen
+
+
+def test_alt_p_and_alt_w_turn_the_accounts_on_and_off(start) -> None:
+    picker = start()
+    picker.key("M-w")
+    picker.until(lambda: picker.screen().rstrip().endswith("p"), "w gone from the mode line")
+    assert "the older question" not in picker.screen()
+    picker.key("M-p")
+    picker.until(lambda: not picker.screen().rstrip().endswith(("p", "w")), "both gone")
+    picker.key("M-w")
+    picker.until(lambda: picker.screen().rstrip().endswith("w"), "w back")
+    assert "the older question" in picker.screen() and "the newer question" not in picker.screen()
