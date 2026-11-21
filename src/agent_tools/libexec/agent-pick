@@ -12,8 +12,9 @@ the model's default `effort` (with --no-fzf, the default is used without asking)
 passed to the CLI, so that a CLI's own saved default (e.g. from claude's /effort) never applies.
 
 The account (work or personal) is the one whose `paths` contain the repo's main checkout
-(the parent of its git common dir, so a worktree counts as its repo), or the current directory
-outside a repo. -p/-w must agree with that, and are required where no account's paths match.
+(the parent of its git common dir, so a worktree counts as its repo; for a submodule, its own
+checkout), or the current directory outside a repo. -p/-w must agree with that. Where no
+account's paths match, the account is -p/-w, else --default-account, else it is an error.
 With --anywhere, -p/-w override the paths, for prompt scripts whose directory is incidental.
 
 Output: {"name", "cli", "model", "account", "effort", "args", "env", "price"}, where args
@@ -52,6 +53,9 @@ def main() -> None:
     parser.add_argument(
         "--anywhere", action="store_true", help="-p/-w override the account paths"
     )
+    parser.add_argument(
+        "--default-account", help="the account where no account's paths match"
+    )
     parser.add_argument("-e", dest="effort", help="one of the model's efforts")
     parser.add_argument("--no-fzf", action="store_true", help="fail instead of asking")
     parser.add_argument("--list", action="store_true", help="print available models")
@@ -64,7 +68,7 @@ def main() -> None:
         return
     accounts = config.get("accounts", {})
     flag = "personal" if args.personal else "work" if args.work else None
-    account = choose_account(accounts, flag, args.anywhere)
+    account = choose_account(accounts, flag, args.anywhere, args.default_account)
     name = os.environ.get("AGENT_MODEL") or args.name
     model = find(models, name or fzf(format_rows(models), f"account: {account}"))
     effort = choose_effort(
@@ -100,7 +104,9 @@ def choose_effort(
         return None
     default = model.get("effort")
     if default and default not in efforts:
-        sys.exit(f"agent pick: {model['name']} default effort {default} is not in its efforts")
+        sys.exit(
+            f"agent pick: {model['name']} default effort {default} is not in its efforts"
+        )
     if not effort and no_fzf:
         if not default:
             sys.exit(
@@ -130,7 +136,9 @@ def cli_args(model: dict[str, Any], effort: str | None) -> list[str]:
     return args
 
 
-def choose_account(accounts: dict[str, Any], flag: str | None, anywhere: bool) -> str:
+def choose_account(
+    accounts: dict[str, Any], flag: str | None, anywhere: bool, default: str | None
+) -> str:
     if flag and anywhere:
         return flag
     checkout = main_checkout()
@@ -148,7 +156,7 @@ def choose_account(accounts: dict[str, Any], flag: str | None, anywhere: bool) -
             f"agent pick: {checkout} is in the {matched} account's paths, not {flag}'s"
             " (see [accounts] in agent-models.toml)"
         )
-    account = flag or matched
+    account = flag or matched or default
     if not account:
         sys.exit(
             f"agent pick: {checkout} is in no account's paths; pass -p (personal) or -w"
@@ -166,7 +174,16 @@ def main_checkout() -> Path:
     )
     if result.returncode != 0:
         return Path.cwd().resolve()
-    return Path(result.stdout.strip()).resolve().parent
+    common_dir = Path(result.stdout.strip()).resolve()
+    # A submodule's git dir is under the superproject's .git/modules; its config holds the
+    # path to the submodule's checkout.
+    worktree = subprocess.run(
+        ["git", "config", "--file", str(common_dir / "config"), "core.worktree"],
+        capture_output=True,
+        check=False,
+        text=True,
+    ).stdout.strip()
+    return (common_dir / worktree).resolve() if worktree else common_dir.parent
 
 
 def is_within(path: Path, dir: Path) -> bool:

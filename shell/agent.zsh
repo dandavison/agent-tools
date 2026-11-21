@@ -1,5 +1,6 @@
 # Text ending in "|" or "| MODEL" (a model name in agent-models.toml) is sent to `agent run`
-# instead of to zsh. A trailing "|" is incomplete shell syntax, but "| MODEL" shadows a real
+# instead of to zsh, on the personal account in a directory that agent-models.toml gives to no
+# account. A trailing "|" is incomplete shell syntax, but "| MODEL" shadows a real
 # pipeline into a command with that name.
 # Ctrl-X Ctrl-A replaces the prompt's text with a command suggested by `agent suggest-command`. The
 # text is recorded in atuin history; undo (Ctrl-_) also restores it. Tab directly after a trailing
@@ -10,7 +11,7 @@ agent-text-command() {
     [[ $1 =~ '^(.*[^|[:space:]])[[:space:]]*\|[[:space:]]*([[:alnum:]_.-]*)[[:space:]]*$' ]] || return 0
     local text=$match[1] model=$match[2]
     [[ -z $model ]] || (( ${${(f)"$(agent-model-names)"}[(Ie)$model]} )) || return 0
-    print -r -- "agent run${model:+ -m $model} <<< ${(qq)text}"
+    print -r -- "agent run --default-account personal${model:+ -m $model} <<< ${(qq)text}"
 }
 
 agent-model-names() {

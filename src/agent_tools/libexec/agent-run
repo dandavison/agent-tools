@@ -12,7 +12,8 @@
 
 A prompt script starts with e.g. `#!/usr/bin/env -S agent run -w -m luna`. -p/-w choose the
 account even in a directory that agent-models.toml gives to the other one; without them, the
-account is chosen by the directory, as for a session. The model is
+account is chosen by the directory, as for a session, or is --default-account in a directory
+that agent-models.toml gives to no account. The model is
 $AGENT_MODEL if set, else -m MODEL, else chosen with fzf if there is a terminal; likewise the
 effort ($AGENT_EFFORT, -e EFFORT), for a model with efforts.
 The answer goes to stdout; tool calls and cost go to stderr. --no-tools disables tools for
@@ -38,6 +39,7 @@ def main() -> None:
     accounts = parser.add_mutually_exclusive_group()
     accounts.add_argument("-p", "--personal", action="store_true")
     accounts.add_argument("-w", "--work", action="store_true")
+    parser.add_argument("--default-account")
     parser.add_argument("-m", dest="model")
     parser.add_argument("-e", dest="effort")
     parser.add_argument("--no-tools", action="store_true")
@@ -50,7 +52,7 @@ def main() -> None:
         return
 
     account = "personal" if args.personal else "work" if args.work else None
-    pick = pick_model(args.model, args.effort, account)
+    pick = pick_model(args.model, args.effort, account, args.default_account)
     os.environ.update(pick["env"])
     prompt = script_prompt(args.file, args.args) if args.file else terminal_prompt()
     run = {"claude": run_claude, "codex": run_codex, "pi": run_pi}[pick["cli"]]
@@ -58,7 +60,10 @@ def main() -> None:
 
 
 def pick_model(
-    name: str | None, effort: str | None, account: str | None
+    name: str | None,
+    effort: str | None,
+    account: str | None,
+    default_account: str | None,
 ) -> dict[str, Any]:
     if not (name or os.environ.get("AGENT_MODEL")) and not sys.stderr.isatty():
         sys.exit("agent run: no model: set AGENT_MODEL or pass -m")
@@ -67,6 +72,7 @@ def pick_model(
         [
             "agent-pick",
             *([f"--{account}", "--anywhere"] if account else []),
+            *(["--default-account", default_account] if default_account else []),
             *(["-e", effort] if effort else []),
             *([] if sys.stderr.isatty() else ["--no-fzf"]),
             *([name] if name else []),

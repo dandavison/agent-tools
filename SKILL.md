@@ -302,7 +302,7 @@ Commands:
   pick
     Choose a model ($AGENT_MODEL, else NAME, else fzf) and print it as JSON.
 
-    agent pick [-p|-w] [--anywhere] [--list] [NAME]
+    agent pick [-p|-w] [--anywhere] [--default-account ACCOUNT] [--list] [NAME]
 
   prepare-session
     Prepare a context recipe for a new session described in plain language.
@@ -326,8 +326,8 @@ Commands:
   run
     Run a prompt non-interactively; the answer goes to stdout.
 
-    agent run [-p|-w] [-m MODEL] [--no-tools]                prompt from stdin
-    agent run [-p|-w] [-m MODEL] [--no-tools] FILE [ARG...]  prompt script
+    agent run [-p|-w] [--default-account ACCOUNT] [-m MODEL] [--no-tools]                prompt from stdin
+    agent run [-p|-w] [--default-account ACCOUNT] [-m MODEL] [--no-tools] FILE [ARG...]  prompt script
     agent run --print-prompt FILE [ARG...]                           print its prompt instead
 
   sessions
