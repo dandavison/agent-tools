@@ -43,10 +43,7 @@ HIGHLIGHT, UNHIGHLIGHT = "\x1b[7m", "\x1b[27m"
 
 def build(here: str | None, words: bool = False) -> Live:
     """The fzf app. `here` is the project run in, which alt-. limits the search to."""
-    preview = (
-        f"{SESSIONS} cat {{1}} --styled --highlight {{q}} 2>/dev/null"
-        f" || {SESSIONS} cat {{2}} --styled --last 2>/dev/null"
-    )
+    preview = f"{shlex.quote(sys.executable)} -m agent_sessions.picker preview {{1}} {{q}}"
     app = _new("search", preview)
     app.items(_items)
     # The mode line shows the project when limited to one, then p and w for
@@ -71,6 +68,17 @@ def build(here: str | None, words: bool = False) -> Live:
     _session_keys(app, copied="ID@POINT")
     app.background(f"{SESSIONS} sync -q")
     return app
+
+
+def preview_args(at: str, text: str) -> list[str]:
+    """The `agent sessions cat` arguments that preview a search picker's row.
+
+    A row is a turn, `ID@POINT`, shown with the match in view; with nothing
+    typed the rows are recent sessions, `ID`, shown by their last turn.
+    """
+    if "@" in at:
+        return ["cat", at, "--styled", "--highlight", text]
+    return ["cat", at, "--styled", "--last"]
 
 
 def latest_app() -> Live:
@@ -254,6 +262,11 @@ def _items(text: str, state: dict[str, str]) -> list[str]:
 if __name__ == "__main__":
     settings = json.loads(os.environ.get(FILTERS, "{}"))
     name, *callback = sys.argv[1:] or [""]
+    if name == "preview":
+        from agent_sessions import cli
+
+        at, text = (callback + ["", ""])[:2]
+        sys.exit(cli.run(preview_args(at, text)))
     app = (
         latest_app()
         if name == "latest"

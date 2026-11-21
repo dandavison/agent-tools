@@ -269,6 +269,7 @@ def test_latest_brings_the_index_up_to_date_once_as_it_starts() -> None:
 
 
 def test_previews_are_rendered_by_mdcat() -> None:
-    for app in (picker.build(here=None), picker.latest_app()):
-        args = app.fzf_args()
-        assert "--styled" in args[args.index("--preview") + 1]
+    assert "--styled" in picker.preview_args("claude:w1@a1", "x")
+    assert "--styled" in picker.preview_args("claude:w1", "")
+    args = picker.latest_app().fzf_args()
+    assert "--styled" in args[args.index("--preview") + 1]
