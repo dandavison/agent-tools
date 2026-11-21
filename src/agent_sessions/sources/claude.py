@@ -23,7 +23,7 @@ from uuid import uuid4
 
 import orjson
 
-from agent_sessions import limits
+from agent_sessions import display, limits
 from agent_sessions.models import (
     Block,
     Boundary,
@@ -538,7 +538,7 @@ def render_blocks(chosen: list[Block], tools: bool) -> Iterator[str]:
                 yield f"\n---\n\n*Compacted ({block.trigger}): "
                 yield f"{block.pre_tokens:,} → {block.post_tokens:,} tokens*\n"
             case Said():
-                yield f"\n## {block.role}\n\n{block.text}\n"
+                yield f"\n## {display.speaker(block.role)}\n\n{block.text}\n"
             case Ran() if tools:
                 yield f"\n### {block.tool}\n\n```json\n{_json(block.input)}\n```\n"
                 yield f"\n```\n{block.output}\n```\n"

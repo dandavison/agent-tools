@@ -610,7 +610,8 @@ def _tail_block(block: Block) -> str:
     match block:
         case Said(role=role, text=text):
             return (
-                f"<div class='said {_h(role)}'><span class=who>{_h(role)}</span>{_said(text)}</div>"
+                f"<div class='said {_h(role)}'>"
+                f"<span class=who>{_h(display.speaker(role))}</span>{_said(text)}</div>"
             )
         case Ran():
             went = " failed" if block.is_error else ""

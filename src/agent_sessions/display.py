@@ -42,6 +42,11 @@ def tokens(n: int | None) -> str:
     return f"{n / 1_000_000:.1f}m" if n >= 1_000_000 else f"{n // 1000}k" if n >= 1000 else str(n)
 
 
+def speaker(role: str) -> str:
+    """Who said something, as a person reads it: the agent is the AI."""
+    return "AI" if role == "assistant" else role
+
+
 def plural(n: int, noun: str) -> str:
     return f"{n} {noun}" if n == 1 else f"{n} {noun}s"
 
