@@ -167,8 +167,11 @@ NATIVE = "7e90a7c6-ce43-4dfd-9d7c-8eb01ac7ccf2"
 RULE = "─" * 40
 
 
-def screen(draft: str = "", hint: str = "") -> str:
-    return "\n".join(["some output", RULE, f"❯ {draft}", RULE, f"  {hint}", "  status line"])
+def screen(draft: str = "", hint: str = "", title: str = "") -> str:
+    """Claude's input box: a rule, the prompt, a rule. A session with a title shows it in the
+    top rule, and the prompt is followed by a no-break space, as Claude v2.1.309 draws them."""
+    top = f"{RULE[:30]} {title} {RULE[:2]}" if title else RULE
+    return "\n".join(["some output", top, f"❯\xa0{draft}", RULE, f"  {hint}", "  status line"])
 
 
 class FakePane:
@@ -177,6 +180,7 @@ class FakePane:
         self.registration = registration
         self.draft = draft
         self.hint = ""
+        self.title = ""
         self.sent: list[str] = []
         self.in_mode = False
         self.pane_pid = os.getpid()
@@ -185,7 +189,7 @@ class FakePane:
         return (self.pane_pid, self.in_mode) if pane == "%48" else None
 
     def capture(self, pane: str) -> str:
-        return screen(self.draft, self.hint)
+        return screen(self.draft, self.hint, self.title)
 
     def send(self, pane: str, key: str) -> None:
         self.sent.append(key)

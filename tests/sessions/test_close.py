@@ -29,6 +29,13 @@ def test_an_idle_session_with_nothing_typed_is_closed(session: dict) -> None:
     assert session["process"].poll() is not None
 
 
+def test_a_session_with_a_title_in_its_input_border_is_closed(session: dict) -> None:
+    pane = FakePane(session["process"], session["registration"])
+    pane.title = "fzf-session-search-picker"
+    close(session, pane)
+    assert pane.sent == ["C-d", "C-d"]
+
+
 def test_a_draft_is_never_touched(session: dict) -> None:
     pane = FakePane(session["process"], session["registration"], draft="half a thought")
     with pytest.raises(NotClosed) as refused:

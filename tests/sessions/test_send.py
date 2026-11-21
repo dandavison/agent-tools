@@ -6,10 +6,10 @@ Enter submits the draft, leaving the input empty.
 """
 
 import pytest
-from agent_sessions.sources.claude_send import NotRunning, NotSent
 from conftest import NATIVE, FakePane
 
 from agent_sessions.sources import claude_send
+from agent_sessions.sources.claude_send import NotRunning, NotSent
 
 
 class SendingPane(FakePane):
@@ -95,3 +95,10 @@ def test_a_message_left_in_the_input_is_reported(session: dict) -> None:
     p = pane(session, enter_submits=False)
     with pytest.raises(NotSent, match="still holds"):
         send(session, p)
+
+
+def test_a_session_with_a_title_in_its_input_border_is_sent_to(session: dict) -> None:
+    p = pane(session)
+    p.title = "fzf-session-search-picker"
+    send(session, p)
+    assert p.submitted == ["yes, go ahead"]
