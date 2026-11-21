@@ -47,3 +47,8 @@ def test_a_snippet_is_cut_around_a_punctuated_query() -> None:
     """A URL is words to FTS5 and should be words here too, or the cut misses it."""
     text = "preamble " * 40 + "posted at https://github.com/temporalio/temporal/pull/1 today"
     assert "github.com" in display.snippet(text, "https://github.com/temporalio/temporal/pull/1")
+
+
+def test_the_agent_is_called_ai_and_others_by_their_role() -> None:
+    assert display.speaker("assistant") == "AI"
+    assert display.speaker("user") == "user"

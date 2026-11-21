@@ -591,7 +591,7 @@ def rendered(records: list[dict[str, Any]], tools: bool = False, whole: bool = F
 def test_render_prose_as_markdown() -> None:
     out = rendered(linear())
     assert "## user\n\nwhy is conform relocating worktrees" in out
-    assert "## assistant\n\nBecause it reconciles submodules." in out
+    assert "## AI\n\nBecause it reconciles submodules." in out
 
 
 def test_render_omits_tools_by_default() -> None:
