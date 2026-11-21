@@ -135,11 +135,25 @@ def start(tmp_path: Path) -> Iterator:
         picker.close()
 
 
-def test_enter_resumes_the_selected_session(start) -> None:
+def test_enter_goes_to_the_selected_session_and_leaves_the_picker_running(start) -> None:
     picker = start()
     picker.key("Enter")
     picker.until(picker.asked, "resume")
     assert picker.asked() == [["resume", f"claude-personal:{native(2)}"]]
+    time.sleep(0.5)
+    assert "the newer question" in picker.screen()
+
+
+def test_alt_s_on_a_running_session_goes_to_it(start, tmp_path: Path) -> None:
+    sessions = tmp_path / "personal" / "sessions"
+    sessions.mkdir()
+    registration = {"pid": os.getpid(), "sessionId": native(2), "status": "idle"}
+    (sessions / "1.json").write_bytes(orjson.dumps(registration))
+    picker = start()
+    picker.key("M-s")
+    picker.until(picker.asked, "resume")
+    assert picker.asked() == [["resume", f"claude-personal:{native(2)}"]]
+    assert "send>" not in picker.screen()
 
 
 def test_alt_s_sends_what_was_typed_as_one_message(start) -> None:

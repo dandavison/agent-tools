@@ -14,7 +14,7 @@ import orjson
 import pytest
 from conftest import assistant, text_block, tool_use, user
 
-from agent_sessions import cli, db, index, operations, web, wormhole
+from agent_sessions import cli, db, index, web, wormhole
 from agent_sessions.models import Running
 from agent_sessions.sources.claude import ClaudeSource, encode
 
@@ -299,26 +299,15 @@ def test_sending_to_a_session_not_running_resumes_it_with_the_message(
     assert calls[0]["command"].endswith(shlex.join(["claude", "-r", native(6), "hello there"]))
 
 
-def test_sending_to_a_running_session_pastes_it_into_its_pane(
+def test_a_running_session_is_not_sent_to(
     accounts: dict[str, Path], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    sent: list[tuple[str, str]] = []
+    """There is no supported way to put a message into a running session as me."""
     monkeypatch.setattr(
-        operations.claude_send,
-        "send",
-        lambda native, sessions, message: sent.append((native, message)),
+        index.SOURCES["claude"], "live", lambda: {native(6): Running(pid=42, status="idle")}
     )
-    assert cli.run(["send", f"claude:{native(6)}", "yes, go ahead"]) == 0
-    assert sent == [(native(6), "yes, go ahead")]
-    assert "Sent" in capsys.readouterr().out
-
-
-def test_a_refused_send_is_an_error_saying_why(
-    accounts: dict[str, Path], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    def refuse(native: str, sessions: Path, message: str) -> None:
-        raise operations.claude_send.NotSent("It is busy. Nothing has been changed.")
-
-    monkeypatch.setattr(operations.claude_send, "send", refuse)
+    calls: list[dict] = []
+    monkeypatch.setattr(wormhole, "run", lambda **kw: calls.append(kw))
     assert cli.run(["send", f"claude:{native(6)}", "hi"]) == cli.EXIT_USAGE
-    assert "busy" in capsys.readouterr().err
+    assert "running" in capsys.readouterr().err
+    assert calls == []

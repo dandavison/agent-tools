@@ -68,7 +68,7 @@ def rows(conn, text: str, **state: str) -> list[list[str]]:
 def test_a_row_is_the_point_to_resume_at_the_session_and_what_is_shown(conn) -> None:
     [row] = rows(conn, "reconciles")
     assert row[:2] == ["claude:w1@a1", "claude:w1"]
-    shown = PLAIN.sub("", row[2])
+    shown = PLAIN.sub("", row[-1])
     assert "wormhole" in shown and "relocating worktrees" in shown and "reconciles" in shown
 
 
@@ -78,7 +78,7 @@ def test_each_matching_turn_is_a_row(conn) -> None:
 
 def test_the_match_is_highlighted(conn) -> None:
     [row] = rows(conn, "reconciles")
-    assert "\x1b[" in row[2].split("reconciles")[0][-12:]
+    assert "\x1b[" in row[-1].split("reconciles")[0][-12:]
 
 
 def test_rows_are_one_line_each(conn) -> None:
@@ -101,7 +101,7 @@ def test_no_account_finds_nothing(conn) -> None:
 
 
 def test_the_account_is_shown(conn) -> None:
-    shown = [PLAIN.sub("", r[2]) for r in rows(conn, "worktrees")]
+    shown = [PLAIN.sub("", r[-1]) for r in rows(conn, "worktrees")]
     assert shown[0].startswith("work") and shown[1].startswith("pers")
 
 
@@ -218,13 +218,13 @@ LATEST = {"personal": "on", "work": "on"}
 def test_a_latest_row_is_the_session_and_what_is_shown(recent) -> None:
     first = picker.latest_rows(LATEST, 30)[0].split("\t")
     assert first[:2] == ["claude:w1", "claude:w1"]
-    shown = PLAIN.sub("", first[2])
+    shown = PLAIN.sub("", first[-1])
     assert "wormhole" in shown and "title of claude:w1" in shown
     assert "It reconciles worktrees." in shown
 
 
 def test_a_running_session_says_so(recent) -> None:
-    shown = [PLAIN.sub("", r.split("\t")[2]) for r in picker.latest_rows(LATEST, 30)]
+    shown = [PLAIN.sub("", r.split("\t")[-1]) for r in picker.latest_rows(LATEST, 30)]
     assert "● idle" in shown[0] and "●" not in shown[1]
 
 
@@ -281,7 +281,7 @@ def test_an_idle_session_stands_out_from_a_busy_one(
         ]
 
     monkeypatch.setattr(picker.latest, "latest", read)
-    idle, busy = (r.split("\t")[2] for r in picker.latest_rows(LATEST, 30))
+    idle, busy = (r.split("\t")[-1] for r in picker.latest_rows(LATEST, 30))
     assert f"{picker.YELLOW}● idle" in idle
     assert f"{picker.GREEN}● busy" in busy
 
@@ -299,7 +299,7 @@ def test_latest_refreshes_itself_keeping_the_selected_session() -> None:
 
 def test_latest_rows_align_title_status_and_text(recent) -> None:
     found = picker.latest_rows(LATEST, 30)
-    plain = [PLAIN.sub("", r.split("\t")[2]) for r in found]
+    plain = [PLAIN.sub("", r.split("\t")[-1]) for r in found]
     assert (
         len({p.index("It reconciles") if "It reconciles" in p else p.index("done") for p in plain})
         == 1
@@ -308,7 +308,7 @@ def test_latest_rows_align_title_status_and_text(recent) -> None:
 
 def test_search_rows_align_the_matching_text(conn) -> None:
     found = picker.rows(conn, "worktrees", STATE, query.Filters(), 50, running={})
-    shown = [PLAIN.sub("", r.split("\t")[2]) for r in found]
+    shown = [PLAIN.sub("", r.split("\t")[-1]) for r in found]
     assert shown[0].index("It reconciles") == shown[1].index("search worktrees")
 
 
@@ -316,7 +316,7 @@ def test_search_rows_say_whether_the_session_is_running(conn) -> None:
     found = picker.rows(
         conn, "worktrees", STATE, query.Filters(), 50, running={"claude:w1": "idle"}
     )
-    shown = [PLAIN.sub("", r.split("\t")[2]) for r in found]
+    shown = [PLAIN.sub("", r.split("\t")[-1]) for r in found]
     assert "● idle" in shown[0] and "●" not in shown[1]
 
 
@@ -329,17 +329,11 @@ def test_the_preview_takes_most_of_the_screen() -> None:
 # --- sending a message from the latest picker -----------------------------------
 
 
-def test_alt_s_turns_the_input_line_into_a_message_to_the_selected_session() -> None:
-    keys = bound(picker.latest_app().fzf_args())
-    assert "disable-search" in keys["alt-s"]
-    assert f"change-prompt({picker.SEND_PROMPT})" in keys["alt-s"]
-
-
 def test_enter_sends_the_message_when_writing_one_and_resumes_otherwise() -> None:
     enter = bound(picker.latest_app().fzf_args())["enter"]
     assert f"{SESSIONS} send \\{{1}} \\{{q}}" in enter
     assert "refresh-preview" in enter
-    assert f"become({SESSIONS} resume \\{{1}})" in enter
+    assert f"execute-silent({SESSIONS} resume \\{{1}})" in enter
 
 
 def test_esc_while_writing_a_message_goes_back_to_filtering() -> None:
@@ -358,3 +352,18 @@ def test_a_message_reaches_send_as_one_argument() -> None:
     command = enter.removeprefix("transform:")
     assert re.search(r"(?<!\\)\{[^}]*\}", command) is None
     assert "\\{1}" in command and "\\{q}" in command
+
+
+def test_a_row_says_whether_its_session_is_running(recent, conn) -> None:
+    assert [r.split("\t")[2] for r in picker.latest_rows(LATEST, 30)] == ["running", ""]
+    found = picker.rows(
+        conn, "worktrees", STATE, query.Filters(), 50, running={"claude:w1": "busy"}
+    )
+    assert [r.split("\t")[2] for r in found] == ["running", ""]
+
+
+def test_alt_s_on_a_running_session_goes_to_it_rather_than_writing_a_message() -> None:
+    alt_s = bound(picker.latest_app().fzf_args())["alt-s"]
+    assert alt_s.startswith("transform:[[ {3} == running ]]")
+    assert f"execute-silent({SESSIONS} resume \\{{1}})" in alt_s
+    assert f"change-prompt({picker.SEND_PROMPT})" in alt_s
