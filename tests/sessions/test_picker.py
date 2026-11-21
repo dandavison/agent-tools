@@ -134,10 +134,25 @@ def test_enter_resumes_the_session_and_alt_enter_the_turn() -> None:
     assert keys["alt-enter"] == f"become({SESSIONS} resume {{1}})"
 
 
-def test_the_preview_is_the_turn_with_the_match_in_view() -> None:
+def test_the_preview_is_chosen_for_the_row_and_query() -> None:
     args = picker.build(here=None).fzf_args()
     preview = args[args.index("--preview") + 1]
-    assert f"{SESSIONS} cat {{1}} --styled --highlight {{q}}" in preview
+    assert preview.endswith("-m agent_sessions.picker preview {1} {q}")
+
+
+def test_a_preview_of_a_matching_turn_has_the_match_in_view() -> None:
+    assert picker.preview_args("claude:w1@a1", "worktrees") == [
+        "cat",
+        "claude:w1@a1",
+        "--styled",
+        "--highlight",
+        "worktrees",
+    ]
+
+
+def test_a_preview_of_a_recent_session_is_its_last_turn() -> None:
+    """With no query the rows are sessions, not turns, and the last turn is what is wanted."""
+    assert picker.preview_args("claude:w1", "") == ["cat", "claude:w1", "--styled", "--last"]
 
 
 def test_the_mode_line_shows_the_accounts_searched() -> None:
