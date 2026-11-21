@@ -318,6 +318,15 @@ def test_latest_at_a_terminal_opens_the_picker(run, picked_latest: list[dict]) -
     assert [c["agent"] for c in picked_latest] == [None, "claude"]
 
 
+def test_latest_window_switches_to_the_pickers_window(
+    run, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[str] = []
+    monkeypatch.setattr(cli.picker, "window", lambda: calls.append("window"))
+    assert run("latest", "--window")[0] == 0
+    assert calls == ["window"]
+
+
 def test_latest_asked_for_a_format_lists_rather_than_picks(
     run, picked_latest: list[dict], monkeypatch: pytest.MonkeyPatch
 ) -> None:
