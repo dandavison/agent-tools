@@ -271,6 +271,23 @@ def test_unmatched_path_without_account_flag_fails(home: Path) -> None:
     assert result.returncode != 0
 
 
+def test_default_account_is_used_for_unmatched_path(home: Path) -> None:
+    (home / "other").mkdir()
+    result = run(
+        home, "--default-account", "personal", "-m", "opus", stdin="hello", cwd="other"
+    )
+    assert result.returncode == 0, result.stderr
+    assert (home / "bin" / "claude.env").read_text().strip() == "/tmp/claude-personal"
+
+
+def test_default_account_does_not_override_path(home: Path) -> None:
+    result = run(
+        home, "--default-account", "personal", "-m", "opus", stdin="hello", cwd="work"
+    )
+    assert result.returncode == 0, result.stderr
+    assert (home / "bin" / "claude.env").read_text().strip() != "/tmp/claude-personal"
+
+
 @pytest.mark.parametrize("script", ["suggest-command", "exfiltrate", "prepare-session"])
 def test_prompt_script_declares_its_account(script: str) -> None:
     shebang = (SCRIPT_PATH.parent / f"agent-{script}").read_text().splitlines()[0]

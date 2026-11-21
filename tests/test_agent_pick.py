@@ -302,6 +302,48 @@ def test_unmatched_path_without_account_flag_fails(config: Path) -> None:
     assert "-p" in result.stderr and "-w" in result.stderr
 
 
+def test_submodule_account_is_its_checkouts(config: Path) -> None:
+    source = config.parent / "source"
+    source.mkdir()
+    git(source, "init", "-q")
+    git(source, "commit", "-q", "--allow-empty", "-m", "x")
+    git(config.parent, "init", "-q")
+    git(
+        config.parent,
+        "-c",
+        "protocol.file.allow=always",
+        "submodule",
+        "add",
+        "-q",
+        str(source),
+        "personal/sub",
+    )
+    result = run(config, "opus", cwd=config.parent / "personal" / "sub")
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout)["account"] == "personal"
+
+
+@pytest.mark.parametrize("default", ["personal", "work"])
+def test_default_account_is_used_for_unmatched_path(config: Path, default: str) -> None:
+    result = run(
+        config, "--default-account", default, "opus", cwd=config.parent / "other"
+    )
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout)["account"] == default
+
+
+@pytest.mark.parametrize(
+    ("dir", "account"), [("work", "work"), ("personal", "personal")]
+)
+def test_default_account_does_not_override_path(
+    config: Path, dir: str, account: str
+) -> None:
+    default = "work" if account == "personal" else "personal"
+    result = run(config, "--default-account", default, "opus", cwd=config.parent / dir)
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout)["account"] == account
+
+
 @pytest.mark.parametrize(
     ("flag", "account"),
     [
