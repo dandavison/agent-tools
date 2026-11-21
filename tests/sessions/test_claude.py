@@ -124,6 +124,21 @@ def test_meta_records_are_not_indexed(tmp_path: Path) -> None:
     assert [n.text for n in delta.nodes if n.text] == ["the real prompt"]
 
 
+def test_what_claude_code_sends_itself_is_not_what_i_said(tmp_path: Path) -> None:
+    """A finished background task is reported as a user message that nobody typed."""
+    notification = user(
+        "u2",
+        "u1",
+        "<task-notification>\n<task-id>abc</task-id>\n</task-notification>",
+        promptSource="system",
+        origin={"kind": "task-notification"},
+    )
+    delta = ingest(
+        tmp_path, [user("u1", None, "the real prompt", promptSource="typed"), notification]
+    )
+    assert [n.text for n in delta.nodes if n.text] == ["the real prompt"]
+
+
 def test_user_turn_count_ignores_tool_results(tmp_path: Path) -> None:
     delta = ingest(
         tmp_path,
