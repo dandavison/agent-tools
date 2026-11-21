@@ -34,8 +34,13 @@ ACCOUNTS = {"claude": "work", "claude-personal": "personal"}
 
 # More than a terminal shows, so that typing to filter them finds something.
 LATEST_LIMIT = 30
+# Seconds between rereads of the transcripts, so the list keeps up with them.
+LATEST_REFRESH = 5
 
-BOLD, DIM, GREEN, RESET = "\x1b[1m", "\x1b[2m", "\x1b[32m", "\x1b[0m"
+BOLD, DIM, YELLOW, RESET = "\x1b[1m", "\x1b[2m", "\x1b[33m", "\x1b[0m"
+
+# Idle is waiting for me, so it stands out; busy is getting on without me.
+STATUS = {"idle": YELLOW, "busy": DIM}
 # Reverse video, ended by turning off only that, so a match keeps the styling
 # around it, such as mdcat's.
 HIGHLIGHT, UNHIGHLIGHT = "\x1b[7m", "\x1b[27m"
@@ -85,6 +90,9 @@ def latest_app() -> Live:
     """The fzf app over the sessions most recently active."""
     app = _new("latest", f"{SESSIONS} cat {{1}} --styled --last 2>/dev/null")
     app.filtering = True
+    app.refresh_every = LATEST_REFRESH
+    # A refresh reorders the rows; the cursor stays on the session it was on.
+    app.config.fzf_options += ["--track", "--id-nth", "1"]
     app.items(lambda _, state: latest_rows(state, LATEST_LIMIT))
     _account_toggles(app)
     app.bind("enter", f"become({SESSIONS} resume {{1}})", "Resume the session where it is now")
@@ -161,7 +169,7 @@ def latest_rows(state: dict[str, str], limit: int) -> list[str]:
     return [
         f"{f.session['id']}\t{f.session['id']}\t"
         + _columns(f.session, f.active_at)
-        + (f"  {GREEN}● {f.running}{RESET}" if f.running else "")
+        + (f"  {STATUS.get(f.running, '')}● {f.running}{RESET}" if f.running else "")
         + f"  {' '.join(f.last.split())[:300]}"
         for f in latest.latest(accounts, limit)
     ]
