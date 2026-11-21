@@ -164,8 +164,10 @@ WINDOW = "sessions"
 MARK = "@agent-sessions"
 
 
-def window(command: str | None = None) -> None:
-    """Switch to the latest picker's tmux window, opening it if need be; from it, back again.
+def window(command: str | None = None, toggle: bool = True) -> None:
+    """Switch to the latest picker's tmux window, opening it if need be.
+
+    With `toggle`, from the picker's window it goes back to the last one.
 
     The picker keeps running in its window while you are elsewhere, so coming
     back finds it as it was left. `command` runs the picker in a new window, by
@@ -181,7 +183,8 @@ def window(command: str | None = None) -> None:
     ]
     found = next(((id, active) for id, mark, active in windows if mark == "latest"), None)
     if found and found[1] == "1":
-        _tmux("last-window", "-t", session)
+        if toggle:
+            _tmux("last-window", "-t", session)
     elif found:
         _tmux("select-window", "-t", found[0])
     else:

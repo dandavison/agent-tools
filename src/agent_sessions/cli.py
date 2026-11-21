@@ -390,12 +390,13 @@ def list_sessions(
 @click.option("-n", "--limit", default=latest.SHOWN, show_default=True, help="How many.")
 @click.option(
     "--window",
-    is_flag=True,
-    help="Switch to the picker's own tmux window, opening it if need be; from it, back again.",
+    type=click.Choice(["show", "toggle"]),
+    help="Switch to the picker's own tmux window, opening it if need be. With toggle, from it"
+    " go back to the last window.",
 )
 @format_option
 def latest_sessions(
-    account: str, limit: int, window: bool, fmt: str | None, as_json: bool, quiet: bool
+    account: str, limit: int, window: str | None, fmt: str | None, as_json: bool, quiet: bool
 ) -> None:
     """List the sessions most recently active, with the last thing said in each.
 
@@ -409,7 +410,7 @@ def latest_sessions(
     keys.
     """
     if window:
-        picker.window()
+        picker.window(toggle=window == "toggle")
         return
     out = renderer(fmt, as_json, quiet)
     if not (fmt or as_json or quiet) and _at_terminal():

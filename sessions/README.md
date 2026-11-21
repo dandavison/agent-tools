@@ -54,8 +54,9 @@ it with, and on one that is running goes to it. alt-x closes a session, alt-t
 transfers it to the other account, alt-p and alt-w turn the accounts on and
 off, and ctrl-r rereads the transcripts.
 
-`latest --window` switches to the picker's own tmux window, opening it if need
-be, and from it back to the last window, so the picker is found as it was left.
+`latest --window show` switches to the picker's own tmux window, opening it if
+need be, so the picker is found as it was left; `--window toggle` goes back to
+the last window from it.
 
 ## Web UI
 
