@@ -273,3 +273,26 @@ def test_previews_are_rendered_by_mdcat() -> None:
     assert "--styled" in picker.preview_args("claude:w1", "")
     args = picker.latest_app().fzf_args()
     assert "--styled" in args[args.index("--preview") + 1]
+
+
+def test_an_idle_session_stands_out_from_a_busy_one(
+    recent, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def read(agents: list[str], n: int) -> list[latest.Latest]:
+        return [
+            found("claude:w1", "claude", running="idle"),
+            found("claude:w2", "claude", running="busy"),
+        ]
+
+    monkeypatch.setattr(picker.latest, "latest", read)
+    idle, busy = (r.split("\t")[2] for r in picker.latest_rows(LATEST, 30))
+    assert f"{picker.YELLOW}● idle" in idle
+    assert f"{picker.DIM}● busy" in busy
+
+
+def test_latest_refreshes_itself_keeping_the_selected_session() -> None:
+    app = picker.latest_app()
+    assert app.refresh_every == picker.LATEST_REFRESH
+    args = app.fzf_args()
+    assert "--track" in args
+    assert args[args.index("--id-nth") + 1] == "1"
