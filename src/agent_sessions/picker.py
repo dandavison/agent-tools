@@ -31,7 +31,8 @@ SESSIONS = f"{shlex.quote(sys.executable)} -m agent_sessions.cli"
 
 FILTERS = "AGENT_SESSIONS_PICKER"
 
-ACCOUNTS = {"claude": "work", "claude-personal": "personal"}
+# Each account as a row shows it: the letter its toggle shows on the mode line.
+ACCOUNTS = {"claude": "w", "claude-personal": "p"}
 
 # More than a terminal shows, so that typing to filter them finds something.
 LATEST_LIMIT = 30
@@ -335,12 +336,12 @@ def _columns(s: dict, when: int | None, running: str) -> str:
     ellipsis. Characters drawn two columns wide, such as emoji, push the
     columns after them out of line.
     """
-    account = ACCOUNTS.get(s["agent"], s["agent"])[:4]
+    account = ACCOUNTS.get(s["agent"], "?")
     title = s["title"] or ""
     title = title if len(title) <= TITLE else title[: TITLE - 1] + "…"
     status = f"● {running}" if running else ""
     return (
-        f"{DIM}{account:<4} {(s['project'] or ''):<20.20} {display.ago(when):>8}{RESET}"
+        f"{DIM}{account} {(s['project'] or ''):<20.20} {display.ago(when):>8}{RESET}"
         f"  {BOLD}{title:<{TITLE}}{RESET}"
         f"  {STATUS.get(running, '')}{status:<{STATUS_WIDTH}}{RESET}"
     )
