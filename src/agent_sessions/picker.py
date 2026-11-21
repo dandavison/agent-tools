@@ -134,7 +134,7 @@ def _send_mode(app: Live) -> None:
     )
     app.bind(
         "enter",
-        f"transform:{writing} && echo {shlex.quote(sent)} || echo {shlex.quote(resumed)}",
+        f"transform:{writing} && echo {_deferred(sent)} || echo {_deferred(resumed)}",
         "Resume the session where it is now, or send the message written",
     )
     app.bind(
@@ -142,6 +142,17 @@ def _send_mode(app: Live) -> None:
         f"transform:{writing} && echo {shlex.quote(filtering)} || echo abort",
         "Stop writing a message, or exit",
     )
+
+
+def _deferred(action: str) -> str:
+    """`action` for a transform command to echo, its placeholders left for fzf to fill.
+
+    fzf fills placeholders into a transform command before running it, quoted
+    for the shell, and those quotes would end the quoting of the echoed action:
+    a message would be split into words. Escaped, they are filled when fzf runs
+    the echoed action.
+    """
+    return shlex.quote(action).replace("{", "\\{")
 
 
 def run_latest(agent: str | None) -> int:

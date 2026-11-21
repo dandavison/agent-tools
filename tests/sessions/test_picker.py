@@ -337,9 +337,9 @@ def test_alt_s_turns_the_input_line_into_a_message_to_the_selected_session() -> 
 
 def test_enter_sends_the_message_when_writing_one_and_resumes_otherwise() -> None:
     enter = bound(picker.latest_app().fzf_args())["enter"]
-    assert f"{SESSIONS} send {{1}} {{q}}" in enter
+    assert f"{SESSIONS} send \\{{1}} \\{{q}}" in enter
     assert "refresh-preview" in enter
-    assert f"become({SESSIONS} resume {{1}})" in enter
+    assert f"become({SESSIONS} resume \\{{1}})" in enter
 
 
 def test_esc_while_writing_a_message_goes_back_to_filtering() -> None:
