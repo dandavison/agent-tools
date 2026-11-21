@@ -115,11 +115,13 @@ def latest_app() -> Live:
 
 
 def _send_mode(app: Live) -> None:
-    """alt-s makes the input line a message to the selected session, sent by Enter.
+    """Enter goes to the selected session, leaving the picker running; alt-s writes it a message.
 
-    The list stops being filtered while the message is written, so the
-    selection stays put. Enter and esc ask fzf which mode it is in by its
-    prompt. A send that fails leaves what it said on screen until a key.
+    A running session cannot be sent a message from outside it, so alt-s on one
+    goes to it instead, to type there. For one that is not running, alt-s makes
+    the input line the message: the list stops being filtered so the selection
+    stays put, and Enter starts the session with the message as its first
+    prompt. Enter and esc ask fzf which mode it is in by its prompt.
     """
     writing = f"[[ $FZF_PROMPT == {shlex.quote(SEND_PROMPT)} ]]"
     filtering = f"change-prompt({app.live_prompt})+enable-search+clear-query"
@@ -127,16 +129,17 @@ def _send_mode(app: Live) -> None:
         f"execute({SESSIONS} send {{1}} {{q}} > /dev/null || read -rsn1)"
         f"+{filtering}+refresh-preview"
     )
-    resumed = f"become({SESSIONS} resume {{1}})"
+    go = f"execute-silent({SESSIONS} resume {{1}})"
     app.bind(
         "alt-s",
-        f"disable-search+change-prompt({SEND_PROMPT})+clear-query",
-        "Write a message to the session: Enter sends it, esc cancels",
+        f"transform:[[ {{3}} == running ]] && echo {_deferred(go)}"
+        f" || echo {shlex.quote(f'disable-search+change-prompt({SEND_PROMPT})+clear-query')}",
+        "Write a message to start the session with; or go to it if it is running",
     )
     app.bind(
         "enter",
-        f"transform:{writing} && echo {_deferred(sent)} || echo {_deferred(resumed)}",
-        "Resume the session where it is now, or send the message written",
+        f"transform:{writing} && echo {_deferred(sent)} || echo {_deferred(go)}",
+        "Go to the session, or start it with the message written",
     )
     app.bind(
         "esc",
@@ -237,7 +240,7 @@ def rows(
     limit: int,
     running: dict[str, str] | None = None,
 ) -> list[str]:
-    """fzf's lines for a query: `ID@POINT`, `ID` and what is shown, tab-separated.
+    """fzf's lines for a query: `ID@POINT`, `ID`, `running` or nothing, and what is shown.
 
     An empty query lists the most recent sessions, whose rows have no point.
     `running` is each running session's status by id, read from the agents if
@@ -277,12 +280,13 @@ def rows(
 
 
 def latest_rows(state: dict[str, str], limit: int) -> list[str]:
-    """fzf's lines for the latest sessions: `ID`, `ID` again and what is shown."""
+    """fzf's lines for the latest sessions: `ID`, `ID` again, `running` or nothing, and what is
+    shown."""
     accounts = _accounts(state)
     if not accounts:
         return []
     return [
-        f"{f.session['id']}\t{f.session['id']}\t"
+        f"{f.session['id']}\t{f.session['id']}\t{'running' if f.running else ''}\t"
         + _columns(f.session, f.active_at, f.running)
         + f"  {' '.join(f.last.split())[:300]}"
         for f in latest.latest(accounts, limit)
@@ -312,7 +316,7 @@ def _new(name: str, preview: str) -> Live:
             delimiter="\t",
             preview_command=preview,
             preview_window="up,70%,wrap,border-bottom",
-            fzf_options=["--with-nth", "3..", "--no-hscroll"],
+            fzf_options=["--with-nth", "4..", "--no-hscroll"],
         ),
         footer_separator=" ",
     )
@@ -393,7 +397,7 @@ def _row(s: dict, at: str, running: str, snippet: str, needles: list[str]) -> st
     shown = _columns(s, s["ended_at"], running)
     if snippet:
         shown += f"  {highlight(' '.join(snippet.split()), needles)}"
-    return f"{at}\t{s['id']}\t{shown}"
+    return f"{at}\t{s['id']}\t{'running' if running else ''}\t{shown}"
 
 
 def _items(text: str, state: dict[str, str]) -> list[str]:

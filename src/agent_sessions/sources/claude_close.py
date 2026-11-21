@@ -67,25 +67,6 @@ class Tmux:
     def send(self, pane: str, key: str) -> None:
         subprocess.run([*self.prefix, "send-keys", "-t", pane, key], check=True, timeout=5)
 
-    def paste(self, pane: str, text: str) -> None:
-        """`text` as one paste, bracketed if the program asked for that.
-
-        Bracketed, a newline in it is part of the message rather than Enter.
-        """
-        buffer = "agent-sessions-send"
-        subprocess.run(
-            [*self.prefix, "load-buffer", "-b", buffer, "-"],
-            input=text,
-            text=True,
-            check=True,
-            timeout=5,
-        )
-        subprocess.run(
-            [*self.prefix, "paste-buffer", "-p", "-d", "-b", buffer, "-t", pane],
-            check=True,
-            timeout=5,
-        )
-
     def _run(self, *args: str) -> str:
         done = subprocess.run(
             [*self.prefix, *args], capture_output=True, text=True, check=False, timeout=5

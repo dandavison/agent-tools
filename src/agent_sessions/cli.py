@@ -724,12 +724,10 @@ def close_session(id: str) -> None:
 @click.argument("id")
 @click.argument("message")
 def send_message(id: str, message: str) -> None:
-    """Send MESSAGE into a session, as typing it there and pressing Enter would.
+    """Start a session that is not running, in its project, with MESSAGE as its first prompt.
 
-    A running session must be idle with nothing typed into its input, in the
-    tmux pane Claude recorded for it; otherwise this fails, saying what if
-    anything was done. A session not running is resumed in its project with
-    MESSAGE as its first prompt.
+    A running session is refused: Claude Code has no supported way to put a
+    message into one from outside it.
     """
     conn = db.connect()
     try:

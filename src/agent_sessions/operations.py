@@ -9,7 +9,7 @@ from pathlib import Path
 from agent_sessions import attending, db, index, latest
 from agent_sessions.resume import NotResumable
 from agent_sessions.resume import resume as resume_session
-from agent_sessions.sources import claude_close, claude_send, claude_transfer
+from agent_sessions.sources import claude_close, claude_transfer
 from agent_sessions.sources.claude import SESSIONS, ClaudeSource
 
 BACKUPS = Path.home() / ".agent-sessions" / "transferred"
@@ -40,19 +40,19 @@ def close(conn: sqlite3.Connection, id: str) -> str:
 
 
 def send(conn: sqlite3.Connection, id: str, message: str) -> str:
-    """Into its input if it is running; else resume it with the message as its first prompt."""
+    """Start a session that is not running, with the message as its first prompt.
+
+    A running session is refused: Claude Code has no supported way to put a
+    message into a running session as if I had typed it.
+    """
     session, source = _claude(conn, id)
+    if session["native_id"] in source.live():
+        raise Refused(f"{session['id']} is running. Nothing has been changed.")
     try:
-        claude_send.send(session["native_id"], source.root.parent / SESSIONS, message)
-    except claude_send.NotRunning:
-        try:
-            resumed = resume_session(session, prompt=message)
-        except NotResumable as e:
-            raise Refused(f"{e} The message was not sent.") from e
-        return f"{session['id']} was not running; resumed it in {resumed.project} with the message."
-    except claude_send.NotSent as e:
-        raise Refused(str(e)) from e
-    return f"Sent to {session['id']}."
+        resumed = resume_session(session, prompt=message)
+    except NotResumable as e:
+        raise Refused(f"{e} The message was not sent.") from e
+    return f"Started {session['id']} in {resumed.project} with the message."
 
 
 def transfer(conn: sqlite3.Connection, id: str) -> str:
