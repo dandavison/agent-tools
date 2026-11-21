@@ -202,6 +202,7 @@ executable. `agent sessions` finds, indexes and resumes past sessions;
 | `agent prepare-session` | The prompt script that prepares a recipe. |
 | `agent exfiltrate` | The prompt script that gets sessions to write what they know into log issues. |
 | `agent sessions` | Find, index and resume past sessions. |
+| `agent sessions-window` | Switch to the latest sessions picker's tmux window; bound to a key. |
 | `agent quiz` | Ask a prepared session and an existing one the same questions, side by side. |
 | `agent describe-issues` | List issues' titles, each with its body and comment titles indented. |
 | `agent overview` | Open a browser page summarising a recipe's sources, sizes and exclusions. |

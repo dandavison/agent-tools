@@ -335,6 +335,14 @@ Commands:
 
     `sync` brings the index up to date with the transcript files on disk; every other command reads.
 
+  sessions-window
+    Switch to the tmux window of the latest sessions picker, opening it if need be.
+
+    agent sessions-window [show|toggle]
+    The picker keeps running in its window, so coming back finds it as it was
+    left. With toggle, from that window go back to the last one. Plain tmux, so
+    that a key bound to it acts at once.
+
   start
     Start an interactive session, passing other arguments to the model's CLI.
 
@@ -406,7 +414,6 @@ List the sessions most recently active, with the last thing said in each.
 
 - `--account` — Which Claude account's sessions.
 - `-n, --limit` — How many.
-- `--window` — Switch to the picker's own tmux window, opening it if need be. With toggle, from it go back to the last window.
 
 ### `agent sessions ls`
 

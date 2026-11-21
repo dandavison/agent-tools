@@ -20,6 +20,13 @@ from agent_tools.quiz import quiz
 LIBEXEC = os.environ.get("AGENT_EXEC_PATH", str(Path(__file__).parent / "libexec"))
 
 SCRIPTS = {
+    "sessions-window": """Switch to the tmux window of the latest sessions picker, opening it if need be.
+
+    \b
+    agent sessions-window [show|toggle]
+    The picker keeps running in its window, so coming back finds it as it was
+    left. With toggle, from that window go back to the last one. Plain tmux, so
+    that a key bound to it acts at once.""",
     "with-input": """Start an interactive agent with its input pre-filled from stdin.
 
     \b

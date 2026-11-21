@@ -1,0 +1,34 @@
+#!/bin/bash
+#
+# agent sessions-window [show|toggle]
+#
+# Switch to the tmux window of the picker of the agent sessions most recently
+# active, opening it if need be. The picker keeps running there, so coming
+# back finds it as it was left. With toggle, from that window go back to the
+# last one. Plain tmux rather than agent, so that a key bound to it acts at
+# once: starting Python would take longer than everything else here.
+#
+# AGENT_SESSIONS_TMUX_SOCKET names a tmux server other than the default, and
+# AGENT_SESSIONS_PICKER the command a new window runs; both are for tests.
+
+set -euo pipefail
+
+mode="${1:-show}"
+tmux=(tmux)
+if [[ -n "${AGENT_SESSIONS_TMUX_SOCKET:-}" ]]; then
+    tmux+=(-L "$AGENT_SESSIONS_TMUX_SOCKET")
+fi
+
+session=$("${tmux[@]}" display-message -p '#{session_id}')
+found=$("${tmux[@]}" list-windows -t "$session" -F '#{window_id} #{window_active} #{@agent-sessions}' |
+    awk '$3 == "latest" { print $1, $2; exit }')
+
+if [[ -z "$found" ]]; then
+    window=$("${tmux[@]}" new-window -P -F '#{window_id}' -t "$session" -n sessions \
+        "${AGENT_SESSIONS_PICKER:-${SHELL:-zsh} -ic 'agent sessions latest'}")
+    "${tmux[@]}" set-option -w -t "$window" @agent-sessions latest
+elif [[ "${found#* }" != 1 ]]; then
+    "${tmux[@]}" select-window -t "${found% *}"
+elif [[ "$mode" == toggle ]]; then
+    "${tmux[@]}" last-window -t "$session"
+fi
