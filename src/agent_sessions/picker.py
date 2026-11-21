@@ -37,10 +37,10 @@ LATEST_LIMIT = 30
 # Seconds between rereads of the transcripts, so the list keeps up with them.
 LATEST_REFRESH = 5
 
-BOLD, DIM, YELLOW, RESET = "\x1b[1m", "\x1b[2m", "\x1b[33m", "\x1b[0m"
+BOLD, DIM, GREEN, YELLOW, RESET = "\x1b[1m", "\x1b[2m", "\x1b[32m", "\x1b[33m", "\x1b[0m"
 
-# Idle is waiting for me, so it stands out; busy is getting on without me.
-STATUS = {"idle": YELLOW, "busy": DIM}
+# Idle is waiting for me; busy is getting on without me.
+STATUS = {"idle": YELLOW, "busy": GREEN}
 # Reverse video, ended by turning off only that, so a match keeps the styling
 # around it, such as mdcat's.
 HIGHLIGHT, UNHIGHLIGHT = "\x1b[7m", "\x1b[27m"
