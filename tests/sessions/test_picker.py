@@ -296,3 +296,35 @@ def test_latest_refreshes_itself_keeping_the_selected_session() -> None:
     args = app.fzf_args()
     assert "--track" in args
     assert args[args.index("--id-nth") + 1] == "1"
+
+
+# --- rows as aligned columns -----------------------------------------------------
+
+
+def test_latest_rows_align_title_status_and_text(recent) -> None:
+    found = picker.latest_rows(LATEST, 30)
+    plain = [PLAIN.sub("", r.split("\t")[2]) for r in found]
+    assert (
+        len({p.index("It reconciles") if "It reconciles" in p else p.index("done") for p in plain})
+        == 1
+    )
+
+
+def test_search_rows_align_the_matching_text(conn) -> None:
+    found = picker.rows(conn, "worktrees", STATE, query.Filters(), 50, running={})
+    shown = [PLAIN.sub("", r.split("\t")[2]) for r in found]
+    assert shown[0].index("It reconciles") == shown[1].index("search worktrees")
+
+
+def test_search_rows_say_whether_the_session_is_running(conn) -> None:
+    found = picker.rows(
+        conn, "worktrees", STATE, query.Filters(), 50, running={"claude:w1": "idle"}
+    )
+    shown = [PLAIN.sub("", r.split("\t")[2]) for r in found]
+    assert "● idle" in shown[0] and "●" not in shown[1]
+
+
+def test_the_preview_takes_most_of_the_screen() -> None:
+    for app in (picker.build(here=None), picker.latest_app()):
+        args = app.fzf_args()
+        assert args[args.index("--preview-window") + 1].startswith("up,70%")
