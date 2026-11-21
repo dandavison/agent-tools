@@ -231,3 +231,56 @@ def test_the_commands_report_a_refusal_as_an_error(
     assert cli.run(["transfer", f"claude:{native(6)}"]) == cli.EXIT_USAGE
     assert cli.run(["close", f"claude:{native(6)}"]) == cli.EXIT_USAGE
     assert "Nothing has been changed" in capsys.readouterr().err
+
+
+# --- reading a session the index has not seen, without syncing ---------------
+
+
+@pytest.fixture
+def no_sync(monkeypatch: pytest.MonkeyPatch) -> None:
+    def refuse(*args: object, **kwargs: object) -> None:
+        raise AssertionError("synced")
+
+    monkeypatch.setattr(index, "sync", refuse)
+
+
+def test_cat_of_a_session_not_yet_indexed_reads_its_transcript_without_syncing(
+    accounts: dict[str, Path], no_sync: None, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert cli.run(["cat", f"claude:{native(6)}", "--last"]) == 0
+    assert "work answer 6" in capsys.readouterr().out
+
+
+def test_cat_of_a_session_not_yet_indexed_takes_a_prefix(
+    accounts: dict[str, Path], no_sync: None, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert cli.run(["cat", "00000100", "--last"]) == 0
+    assert "personal answer" in capsys.readouterr().out
+
+
+# --- one sync at a time --------------------------------------------------------
+
+
+@pytest.fixture
+def syncing(accounts: dict[str, Path]):
+    """Another sync holding the lock."""
+    with index.sync_lock(wait=False):
+        yield
+
+
+def test_a_sync_while_another_runs_is_skipped_and_says_so(
+    syncing: None, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert cli.run(["sync"]) == 0
+    assert "already running" in capsys.readouterr().err
+    assert db.indexed_paths(db.connect()) == set()
+
+
+def test_a_sync_that_must_not_wait_is_refused_while_another_runs(syncing: None) -> None:
+    with pytest.raises(index.Busy):
+        index.sync(db.connect(), wait=False)
+
+
+def test_the_lock_is_released_when_a_sync_ends(accounts: dict[str, Path]) -> None:
+    index.sync(db.connect(), wait=False)
+    index.sync(db.connect(), wait=False)

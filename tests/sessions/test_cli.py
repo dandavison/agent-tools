@@ -1,5 +1,6 @@
 """The CLI is the product, and its job is to cost an agent as few calls as possible."""
 
+import os
 import re
 from pathlib import Path
 
@@ -516,3 +517,48 @@ def test_cat_highlight_of_a_turn_is_that_turn(transcribed: str, run) -> None:
     _, out, _ = run("cat", f"{transcribed}@u1", "--highlight", "answer")
     plain = re.sub(r"\x1b\[[0-9;]*m", "", out)
     assert "first answer" in plain and "second" not in plain
+
+
+# --- styled by mdcat -----------------------------------------------------------
+
+
+@pytest.fixture
+def mdcat(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """An mdcat that records its arguments and marks every line it renders."""
+    bin = tmp_path / "bin"
+    bin.mkdir()
+    script = bin / "mdcat"
+    script.write_text(f'#!/bin/sh\necho "$@" > {tmp_path}/args\nsed "s/^/MD /"\n')
+    script.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{bin}:{os.environ['PATH']}")
+    return tmp_path / "args"
+
+
+def test_cat_styled_is_rendered_by_mdcat(transcribed: str, run, mdcat: Path) -> None:
+    _, out, _ = run("cat", transcribed, "--last", "--styled")
+    assert all(line.startswith("MD ") for line in out.splitlines())
+    assert "second answer" in out
+
+
+def test_cat_styled_fits_the_preview_it_is_shown_in(
+    transcribed: str, run, mdcat: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("FZF_PREVIEW_COLUMNS", "77")
+    run("cat", transcribed, "--last", "--styled")
+    assert "--columns 77" in mdcat.read_text()
+
+
+def test_cat_styled_highlights_after_mdcat_has_rendered(transcribed: str, run, mdcat: Path) -> None:
+    _, out, _ = run("cat", transcribed, "--styled", "--highlight", "second answer")
+    marked = [line for line in out.splitlines() if "\x1b[7m" in line]
+    assert marked and all(line.startswith("MD ") for line in marked)
+
+
+def test_cat_styled_without_mdcat_is_plain_markdown_with_a_warning(
+    transcribed: str, run, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setenv("PATH", str(tmp_path / "nowhere"))
+    code, out, err = run("cat", transcribed, "--last", "--styled")
+    assert code == 0
+    assert "second answer" in out
+    assert "mdcat" in err

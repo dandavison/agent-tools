@@ -247,3 +247,13 @@ def test_latest_closes_and_transfers_then_reloads() -> None:
     assert f"{SESSIONS} transfer {{1}}" in keys["alt-t"]
     assert keys["alt-x"].endswith(app.reload_action())
     assert keys["alt-t"].endswith(app.reload_action())
+
+
+def test_latest_brings_the_index_up_to_date_once_as_it_starts() -> None:
+    assert picker.latest_app()._background == [f"{SESSIONS} sync -q"]
+
+
+def test_previews_are_rendered_by_mdcat() -> None:
+    for app in (picker.build(here=None), picker.latest_app()):
+        args = app.fzf_args()
+        assert "--styled" in args[args.index("--preview") + 1]
