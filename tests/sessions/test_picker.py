@@ -137,7 +137,7 @@ def test_enter_resumes_the_session_and_alt_enter_the_turn() -> None:
 def test_the_preview_is_the_turn_with_the_match_in_view() -> None:
     args = picker.build(here=None).fzf_args()
     preview = args[args.index("--preview") + 1]
-    assert f"{SESSIONS} cat {{1}} --highlight {{q}}" in preview
+    assert f"{SESSIONS} cat {{1}} --styled --highlight {{q}}" in preview
 
 
 def test_the_mode_line_shows_the_accounts_searched() -> None:

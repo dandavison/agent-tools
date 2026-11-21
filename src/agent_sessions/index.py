@@ -5,8 +5,11 @@ there is no incremental path to get wrong: every sync reads everything and the
 index is simply replaced.
 """
 
+import fcntl
 import sqlite3
 import time
+from collections.abc import Generator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -31,8 +34,38 @@ class SyncResult:
     nodes: int
 
 
-def sync(conn: sqlite3.Connection, agents: list[str] | None = None) -> SyncResult:
-    """Read every transcript and rewrite the index from it."""
+class Busy(Exception):
+    """Another sync is running."""
+
+
+@contextmanager
+def sync_lock(wait: bool = True) -> Generator[None]:
+    """One sync at a time.
+
+    Each sync reads every transcript and rewrites the index, so a second one
+    running alongside does the same work again and contends for the database.
+    `wait=False` raises Busy rather than waiting, for a caller that only wants
+    the index brought up to date, which the sync already running will do.
+    """
+    path = db.DB_PATH.parent / "sync.lock"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w") as f:
+        try:
+            fcntl.flock(f, fcntl.LOCK_EX | (0 if wait else fcntl.LOCK_NB))
+        except BlockingIOError as e:
+            raise Busy() from e
+        yield
+
+
+def sync(
+    conn: sqlite3.Connection, agents: list[str] | None = None, wait: bool = True
+) -> SyncResult:
+    """Read every transcript and rewrite the index from it, once no other sync is running."""
+    with sync_lock(wait):
+        return _sync(conn, agents)
+
+
+def _sync(conn: sqlite3.Connection, agents: list[str] | None) -> SyncResult:
     attributor = wormhole.Attributor(wormhole.worktrees())
     sources = [SOURCES[a] for a in agents] if agents else list(SOURCES.values())
 

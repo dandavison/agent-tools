@@ -1,7 +1,10 @@
 """The agent sessions command line."""
 
 import os
+import re
+import shutil
 import sqlite3
+import subprocess
 import sys
 import webbrowser
 from collections.abc import Callable, Iterator
@@ -135,12 +138,17 @@ def main() -> None:
 def sync(agents: tuple[str, ...], fmt: str | None, as_json: bool, quiet: bool) -> None:
     """Bring the index into line with the transcript files. Safe to re-run.
 
-    The only command that writes. Reads every transcript, so it takes about a
-    second and there is nothing to keep incrementally correct.
+    The only command that writes. Reads every transcript, so it takes several
+    seconds and there is nothing to keep incrementally correct. If a sync is
+    already running this one does nothing, since that one will do the same.
     """
     out = renderer(fmt, as_json, quiet)
     conn = db.connect()
-    result = index.sync(conn, list(agents) or None)
+    try:
+        result = index.sync(conn, list(agents) or None, wait=False)
+    except index.Busy:
+        out.hint("A sync is already running; it will bring the index up to date.")
+        return
     out.record(
         {
             "indexed": result.indexed,
@@ -500,7 +508,10 @@ Examples
 @click.option(
     "--highlight", metavar="TEXT", help="Mark TEXT's words and start a few lines above the first."
 )
-def cat(id: str, tools: bool, whole: bool, last: bool, upto: bool, highlight: str | None) -> None:
+@click.option("--styled", is_flag=True, help="Render for a terminal with mdcat.")
+def cat(
+    id: str, tools: bool, whole: bool, last: bool, upto: bool, highlight: str | None, styled: bool
+) -> None:
     """Print a session as markdown, read from the transcript itself.
 
     Not from the index, which holds no tool output: `--tools` is the only way
@@ -513,9 +524,15 @@ def cat(id: str, tools: bool, whole: bool, last: bool, upto: bool, highlight: st
     Read to where the transcript has got to, not to the leaf recorded in it:
     that leaf lags, and a session is usually asked for on account of the answer
     it ends with.
+
+    A session the index has not seen yet is read from its transcript without
+    syncing, since a sync takes seconds; only its points are unknown until then.
+
+    `--styled` renders the markdown with mdcat, syntax-highlighting code, at the
+    width of the fzf preview it is shown in, else of the terminal.
     """
     conn = db.connect()
-    session, at = _resolve_point(conn, id)
+    session, at = _readable(conn, id)
     if upto and (not at or whole or last):
         raise click.UsageError(
             "--upto takes a point on the live thread, without --last or --whole."
@@ -531,19 +548,59 @@ def cat(id: str, tools: bool, whole: bool, last: bool, upto: bool, highlight: st
         conversation = _upto(conversation, at)
     elif at or last:
         conversation = _one_turn(conversation, at, last)
-    chunks = source.render_blocks(conversation, tools=tools)
-    _write(_highlighted(chunks, highlight) if highlight else chunks)
+    text = "".join(source.render_blocks(conversation, tools=tools))
+    if styled:
+        text = _mdcat(text)
+    _write(_highlighted(text, highlight) if highlight else iter([text]))
+
+
+def _readable(conn: sqlite3.Connection, id: str) -> tuple[dict, str]:
+    """`_resolve_point`, but a session only on disk is read from there rather than synced."""
+    named, at = query.split_point(id)
+    if query.get(conn, named) is None and (found := latest.transcript(named)):
+        if at:
+            raise click.UsageError(
+                f"{named} is not indexed yet, so its points are unknown. Run `agent sessions sync`."
+            )
+        agent, path = found
+        return {"agent": agent, "path": str(path)}, ""
+    return _resolve_point(conn, id)
+
+
+def _mdcat(markdown: str) -> str:
+    """Markdown rendered for a terminal by mdcat, or left as it is if mdcat cannot."""
+    if not shutil.which("mdcat"):
+        click.echo("Warning: mdcat is not on PATH; showing plain markdown.", err=True)
+        return markdown
+    columns = os.environ.get("FZF_PREVIEW_COLUMNS") or str(shutil.get_terminal_size().columns)
+    rendered = subprocess.run(
+        ["mdcat", "--ansi", "--local", "--columns", columns, "-"],
+        input=markdown,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if rendered.returncode:
+        click.echo(f"Warning: mdcat failed; showing plain markdown. {rendered.stderr}", err=True)
+        return markdown
+    return rendered.stdout
 
 
 # Lines shown above the first match, so it is read in its context.
 LEAD = 3
 
+ANSI = re.compile(r"\x1b\[[0-9;]*m")
 
-def _highlighted(chunks: Iterator[str], text: str) -> Iterator[str]:
-    """The transcript from just above where `text` first matches, with its words marked."""
-    needles = picker.highlighted(text)
-    lines = "".join(chunks).splitlines()
-    lowered = [line.lower() for line in lines]
+
+def _highlighted(text: str, query_text: str) -> Iterator[str]:
+    """`text` from just above where the query first matches, with its words marked.
+
+    Matched against the text without its styling. A word that styling splits,
+    as syntax highlighting can within code, is found but not marked.
+    """
+    needles = picker.highlighted(query_text)
+    lines = text.splitlines()
+    lowered = [ANSI.sub("", line).lower() for line in lines]
     # Where every word is on one line if there is such a line, else where any is.
     first = next(
         (i for i, line in enumerate(lowered) if all(n.lower() in line for n in needles)),

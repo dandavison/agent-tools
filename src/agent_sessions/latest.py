@@ -8,6 +8,7 @@ each one is parsed whole, so a very long session makes the request slower.
 
 import sqlite3
 from dataclasses import asdict, dataclass
+from pathlib import Path
 
 from agent_sessions import index, query, wormhole
 from agent_sessions.models import Block, Delta, Discovered, Ran, Said
@@ -89,6 +90,19 @@ def find(conn: sqlite3.Connection, id: str) -> dict | None:
         index.sync(conn, agents)
         session = query.get(conn, id)
     return session
+
+
+def transcript(id: str) -> tuple[str, Path] | None:
+    """The agent and transcript of the one session on disk whose native id starts with this id's."""
+    agent, _, native_id = id.rpartition(":")
+    found = [
+        (name, discovered.path)
+        for name, source in index.SOURCES.items()
+        if agent in ("", name)
+        for discovered in source.discover()
+        if discovered.path.stem.startswith(native_id)
+    ]
+    return found[0] if len(found) == 1 else None
 
 
 def on_disk(id: str) -> list[str]:

@@ -35,14 +35,17 @@ ACCOUNTS = {"claude": "work", "claude-personal": "personal"}
 # More than a terminal shows, so that typing to filter them finds something.
 LATEST_LIMIT = 30
 
-BOLD, DIM, GREEN, HIGHLIGHT, RESET = "\x1b[1m", "\x1b[2m", "\x1b[32m", "\x1b[1;33m", "\x1b[0m"
+BOLD, DIM, GREEN, RESET = "\x1b[1m", "\x1b[2m", "\x1b[32m", "\x1b[0m"
+# Reverse video, ended by turning off only that, so a match keeps the styling
+# around it, such as mdcat's.
+HIGHLIGHT, UNHIGHLIGHT = "\x1b[7m", "\x1b[27m"
 
 
 def build(here: str | None, words: bool = False) -> Live:
     """The fzf app. `here` is the project run in, which alt-. limits the search to."""
     preview = (
-        f"{SESSIONS} cat {{1}} --highlight {{q}} 2>/dev/null"
-        f" || {SESSIONS} cat {{2}} --last 2>/dev/null"
+        f"{SESSIONS} cat {{1}} --styled --highlight {{q}} 2>/dev/null"
+        f" || {SESSIONS} cat {{2}} --styled --last 2>/dev/null"
     )
     app = _new("search", preview)
     app.items(_items)
@@ -72,7 +75,7 @@ def build(here: str | None, words: bool = False) -> Live:
 
 def latest_app() -> Live:
     """The fzf app over the sessions most recently active."""
-    app = _new("latest", f"{SESSIONS} cat {{1}} --last 2>/dev/null")
+    app = _new("latest", f"{SESSIONS} cat {{1}} --styled --last 2>/dev/null")
     app.filtering = True
     app.items(lambda _, state: latest_rows(state, LATEST_LIMIT))
     _account_toggles(app)
@@ -86,6 +89,9 @@ def latest_app() -> Live:
         app.bind(key, f"execute({SESSIONS} {verb} {{1}}; read -rsn1)+{reload}", what)
     app.bind("ctrl-r", reload, "Reread the transcripts")
     _session_keys(app, copied="ID")
+    # Once, so that resuming a session started since the last sync finds it.
+    # Previews read transcripts that are not indexed yet without syncing.
+    app.background(f"{SESSIONS} sync -q")
     return app
 
 
@@ -162,11 +168,11 @@ def highlighted(text: str) -> list[str]:
     ]
 
 
-def highlight(text: str, needles: list[str], after: str = RESET) -> str:
+def highlight(text: str, needles: list[str]) -> str:
     if not needles:
         return text
     pattern = re.compile("|".join(re.escape(n) for n in needles), re.IGNORECASE)
-    return pattern.sub(lambda m: f"{HIGHLIGHT}{m.group(0)}{after}", text)
+    return pattern.sub(lambda m: f"{HIGHLIGHT}{m.group(0)}{UNHIGHLIGHT}", text)
 
 
 def _new(name: str, preview: str) -> Live:
@@ -213,7 +219,7 @@ def _accounts(state: dict[str, str]) -> list[str]:
 
 def _session_keys(app: Live, copied: str) -> None:
     """Reading the row's session, and copying field 1, which is `copied`."""
-    app.bind("alt-o", f"execute({SESSIONS} cat {{2}} | less -R)", "Read the whole session")
+    app.bind("alt-o", f"execute({SESSIONS} cat {{2}} --styled | less -R)", "Read the whole session")
     app.bind(
         "alt-c",
         f"execute-silent({shlex.quote(sys.executable)} -c"

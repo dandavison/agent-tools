@@ -378,6 +378,7 @@ Print a session as markdown, read from the transcript itself.
 - `--last` — Only the most recent turn.
 - `--upto` — Everything up to the end of the point's turn.
 - `--highlight` — Mark TEXT's words and start a few lines above the first.
+- `--styled` — Render for a terminal with mdcat.
 
 ```
 $ agent sessions cat claude:7e90a7c6 --tools         # the whole thing
