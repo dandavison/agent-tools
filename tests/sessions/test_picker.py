@@ -328,3 +328,9 @@ def test_the_preview_takes_most_of_the_screen() -> None:
     for app in (picker.build(here=None), picker.latest_app()):
         args = app.fzf_args()
         assert args[args.index("--preview-window") + 1].startswith("up,70%")
+
+
+def test_moving_past_either_end_of_the_list_does_nothing() -> None:
+    """Up from the first row stays there, whatever FZF_DEFAULT_OPTS says."""
+    for app in (picker.build(here=None), picker.latest_app()):
+        assert "--no-cycle" in app.fzf_args()
