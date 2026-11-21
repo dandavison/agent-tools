@@ -287,7 +287,7 @@ def test_an_idle_session_stands_out_from_a_busy_one(
     monkeypatch.setattr(picker.latest, "latest", read)
     idle, busy = (r.split("\t")[2] for r in picker.latest_rows(LATEST, 30))
     assert f"{picker.YELLOW}● idle" in idle
-    assert f"{picker.DIM}● busy" in busy
+    assert f"{picker.GREEN}● busy" in busy
 
 
 def test_latest_refreshes_itself_keeping_the_selected_session() -> None:
