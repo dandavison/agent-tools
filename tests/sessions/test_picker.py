@@ -293,12 +293,11 @@ def test_an_idle_session_stands_out_from_a_busy_one(
     assert f"{picker.GREEN}● busy" in busy
 
 
-def test_latest_refreshes_itself_keeping_the_selected_session() -> None:
-    """By the session id, and only through refreshes: tracking makes fzf drop typing meanwhile."""
+def test_latest_refreshes_when_asked_and_not_by_itself() -> None:
+    """Nothing runs in the background; ctrl-r, and switching to the picker's window, refresh it."""
     app = picker.latest_app()
-    assert app.refresh_every == picker.LATEST_REFRESH
-    assert app.track == "1"
-    assert "--track" not in app.fzf_args()
+    assert app.refresh_every is None
+    assert bound(app.fzf_args())["ctrl-r"] == app.reload_action()
 
 
 def test_latest_restarts_when_its_code_or_fzfuis_changes() -> None:

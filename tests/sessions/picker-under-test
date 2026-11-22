@@ -8,14 +8,14 @@ picker starts sees the same fixtures. Configured by the environment:
   PICKER_SESSIONS  the command run in place of `agent sessions`
   PICKER_DELAY     seconds that reading the latest sessions takes, standing in
                    for a large number of transcripts
-  PICKER_REFRESH   seconds between the picker's checks for changed rows
   PICKER_PROJECT   the working tree of the one project wormhole knows, if any
   PICKER_WATCH     a file whose change restarts the picker, in place of its code
   PICKER_TOGGLES   the picker's toggles to start with, as JSON
 
 Each time the picker itself starts it adds a line to PICKER_HOME/starts.
 
-WORMHOLE_PORT points the picker at a stand-in for wormhole.
+WORMHOLE_PORT points the picker at a stand-in for wormhole, and FZFUI_LISTEN names
+the socket fzf listens on.
 """
 
 import json
@@ -36,7 +36,6 @@ wormhole.worktrees = lambda: (
     [wormhole.Worktree("wormhole", project, repo="wormhole")] if project else []
 )
 picker.SESSIONS = os.environ["PICKER_SESSIONS"]
-picker.LATEST_REFRESH = float(os.environ.get("PICKER_REFRESH", picker.LATEST_REFRESH))
 
 if delay := float(os.environ.get("PICKER_DELAY", "0")):
     read = latest.latest

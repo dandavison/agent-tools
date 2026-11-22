@@ -6,9 +6,12 @@ key it is bound to acts at once.
 
 import os
 import shutil
+import socketserver
 import subprocess
+import threading
 import time
 from collections.abc import Iterator
+from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 
 import pytest
@@ -35,12 +38,20 @@ def server(monkeypatch: pytest.MonkeyPatch) -> Iterator[str]:
     tmux(socket, "kill-server")
 
 
+SOCKET = Path(f"/tmp/picker-window-test-{os.getpid()}.sock")
+
+
 def window(server: str, mode: str = "toggle", command: str = "sleep 300") -> None:
     subprocess.run(
         [str(SCRIPT), mode],
         check=True,
         timeout=10,
-        env=os.environ | {"AGENT_SESSIONS_TMUX_SOCKET": server, "AGENT_SESSIONS_PICKER": command},
+        env=os.environ
+        | {
+            "AGENT_SESSIONS_TMUX_SOCKET": server,
+            "AGENT_SESSIONS_PICKER": command,
+            "AGENT_SESSIONS_PICKER_SOCKET": str(SOCKET),
+        },
     )
 
 
@@ -85,3 +96,52 @@ def test_showing_it_from_the_picker_stays_there(server: str) -> None:
     window(server)
     window(server, "show")
     assert current(server) == WINDOW
+
+
+def test_a_new_picker_listens_on_the_known_socket(server: str, tmp_path: Path) -> None:
+    told = tmp_path / "listening-on"
+    window(server, command=f"sh -c 'echo $FZFUI_LISTEN > {told}; sleep 300'")
+    time.sleep(0.5)
+    assert told.read_text().strip() == str(SOCKET)
+
+
+@pytest.fixture
+def fzf() -> Iterator[list[str]]:
+    """A stand-in for the picker's fzf on its socket, recording the actions it is sent."""
+    actions: list[str] = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_POST(self) -> None:
+            actions.append(self.rfile.read(int(self.headers["Content-Length"])).decode())
+            self.send_response(200)
+            self.end_headers()
+
+        def log_message(self, format: str, *args: object) -> None:
+            pass
+
+        def address_string(self) -> str:
+            return "fzf"
+
+    class Server(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
+        daemon_threads = True
+
+    SOCKET.unlink(missing_ok=True)
+    listening = Server(str(SOCKET), Handler)
+    threading.Thread(target=listening.serve_forever, daemon=True).start()
+    yield actions
+    listening.shutdown()
+    SOCKET.unlink(missing_ok=True)
+
+
+def test_switching_to_the_picker_has_it_refresh(server: str, fzf: list[str]) -> None:
+    window(server)
+    window(server)
+    assert fzf == []
+    window(server)
+    assert fzf == ["trigger(ctrl-r)"]
+
+
+def test_showing_the_picker_from_another_app_has_it_refresh(server: str, fzf: list[str]) -> None:
+    window(server)
+    window(server, "show")
+    assert fzf == ["trigger(ctrl-r)"]

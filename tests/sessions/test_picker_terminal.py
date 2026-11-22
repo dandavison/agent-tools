@@ -187,10 +187,11 @@ def test_the_message_is_edited_with_readline_keys(start) -> None:
 
 
 def test_typing_while_the_list_refreshes_loses_nothing(start) -> None:
-    """Reading the rows is slow when there are many transcripts; refreshes must not eat keys."""
-    picker = start(PICKER_DELAY="0.8", PICKER_REFRESH="0.3")
+    """Reading the rows is slow when there are many transcripts; a refresh must not eat keys."""
+    picker = start(PICKER_DELAY="0.8")
+    picker.key("C-r")
     picker.key("M-s")
-    message = "every key typed while the list keeps refreshing arrives"
+    message = "every key typed while the list is refreshed arrives"
     picker.type(message)
     picker.key("Enter")
     picker.until(picker.asked, "send", seconds=15)
@@ -260,12 +261,13 @@ def test_a_change_to_its_code_restarts_the_picker_as_it_was(start, tmp_path: Pat
     """A picker runs for days; after an upgrade its rows must still be shown as they are made."""
     watched = tmp_path / "code.py"
     watched.write_text("")
-    picker = start(PICKER_WATCH=str(watched), PICKER_REFRESH="0.3")
+    picker = start(PICKER_WATCH=str(watched))
     picker.key("M-p")
     picker.type("newer")
     picker.until(lambda: picker.screen().rstrip().endswith("p others"), "personal only")
     later = time.time() + 60
     os.utime(watched, (later, later))
+    picker.key("C-r")
     starts = tmp_path / "starts"
     picker.until(lambda: starts.read_text().count("started") == 2, "a restart")
     picker.until(lambda: "the newer question" in picker.screen(), "the rows")
@@ -301,3 +303,25 @@ def test_only_running_sessions_are_shown_until_alt_comma(start, tmp_path: Path) 
     picker.key("M-,")
     picker.until(lambda: "the older question" in picker.screen(), "the others")
     assert picker.screen().rstrip().endswith("p w others")
+
+
+def test_a_refresh_asked_for_on_its_socket_shows_what_has_changed(start, tmp_path: Path) -> None:
+    """As switching to the picker's window does, so that it is current when seen."""
+    socket = Path(f"/tmp/picker-test-{os.getpid()}.sock")
+    picker = start(FZFUI_LISTEN=str(socket))
+    transcript(tmp_path / "work" / "projects", tmp_path / "src" / "wormhole", 3, "brand new", NOW)
+    subprocess.run(
+        [
+            "curl",
+            "-sf",
+            "--unix-socket",
+            str(socket),
+            "-XPOST",
+            "localhost",
+            "-d",
+            "trigger(ctrl-r)",
+        ],
+        check=True,
+        timeout=5,
+    )
+    picker.until(lambda: "brand new" in picker.screen(), "the new session")
