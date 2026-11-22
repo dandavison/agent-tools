@@ -1,4 +1,4 @@
-"""The color each project is shown in.
+"""The color each project is shown in, the same for each of its tasks.
 
 A project keeps its palette slot while it keeps being shown. A project not seen
 before gets the best free slot or, when none is free, the slot of the project
@@ -46,7 +46,7 @@ def assign(projects: list[str], now: int) -> dict[str, str]:
     palette = [escape(c) for c in PALETTES[_theme()]]
     # Slots beyond the palette are from a longer palette than this one.
     known = {p: k for p, k in _read().items() if k["slot"] < len(palette)}
-    shown = [p for p in dict.fromkeys(projects) if p]
+    shown = [p for p in dict.fromkeys(_repo(p) for p in projects) if p]
     taken = {known[p]["slot"] for p in shown if p in known}
     # Slots free, then those of projects not shown now, seen longest ago first.
     free = [s for s in range(len(palette)) if s not in {k["slot"] for k in known.values()}]
@@ -66,7 +66,7 @@ def assign(projects: list[str], now: int) -> dict[str, str]:
             known[p] = {"slot": slot}
         known[p]["seen"] = now
     _write(known)
-    return {p: palette[known[p]["slot"]] if p in known else "" for p in projects}
+    return {p: palette[known[_repo(p)]["slot"]] if _repo(p) in known else "" for p in projects}
 
 
 def known(projects: list[str]) -> dict[str, str]:
@@ -77,7 +77,12 @@ def known(projects: list[str]) -> dict[str, str]:
     """
     palette = [escape(c) for c in PALETTES[_theme()]]
     slots = {p: k["slot"] for p, k in _read().items() if k["slot"] < len(palette)}
-    return {p: palette[slots[p]] if p in slots else "" for p in projects}
+    return {p: palette[slots[_repo(p)]] if _repo(p) in slots else "" for p in projects}
+
+
+def _repo(project: str) -> str:
+    """The project without its task: `temporal` for `temporal:stream`."""
+    return project.split(":")[0]
 
 
 def _theme() -> str:
