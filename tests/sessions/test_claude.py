@@ -599,8 +599,10 @@ def test_a_rewind_at_a_silent_node_is_still_a_branch(tmp_path: Path) -> None:
 # --- rendering to markdown -------------------------------------------------
 
 
-def rendered(records: list[dict[str, Any]], tools: bool = False, whole: bool = False) -> str:
-    return "".join(render_blocks(blocks(records, whole=whole), tools=tools))
+def rendered(
+    records: list[dict[str, Any]], tools: bool = False, whole: bool = False, calls: bool = False
+) -> str:
+    return "".join(render_blocks(blocks(records, whole=whole), tools=tools, calls=calls))
 
 
 def test_render_prose_as_markdown() -> None:
@@ -631,6 +633,53 @@ def test_render_with_tools_shows_the_call_and_its_output() -> None:
     assert "### Bash" in out
     assert '"command": "ls"' in out
     assert "a\nb" in out
+
+
+def call(id: str, name: str, **input: Any) -> dict[str, Any]:
+    return {"type": "tool_use", "id": id, "name": name, "input": input}
+
+
+def test_render_with_calls_shows_each_call_on_one_line_without_its_output() -> None:
+    """What an agent is doing mid-turn, which is mostly running tools."""
+    records = [
+        user("u1", None, "fix it"),
+        assistant(
+            "a1",
+            "u1",
+            [
+                call("t1", "Bash", command="pytest -q\n  -x", description="Run the tests"),
+                call("t2", "Read", file_path="/src/x.py"),
+                call("t3", "Bash", command="git status\n--short"),
+            ],
+            "req_1",
+        ),
+        tool_result("u2", "a1"),
+        last_prompt("u2"),
+    ]
+    out = rendered(records, calls=True)
+    assert "\n- Bash: Run the tests\n- Read: /src/x.py\n- Bash: git status --short\n" in out
+    assert "a\nb" not in out and "pytest" not in out
+
+
+def test_render_with_calls_cuts_a_long_call_short() -> None:
+    records = [
+        user("u1", None, "fix it"),
+        assistant("a1", "u1", [call("t1", "Bash", command="x" * 500)], "req_1"),
+        last_prompt("a1"),
+    ]
+    line = next(line for line in rendered(records, calls=True).splitlines() if "Bash" in line)
+    assert len(line) <= 120 and line.endswith("…")
+
+
+def test_render_with_calls_separates_them_from_prose() -> None:
+    records = [
+        user("u1", None, "list the files"),
+        assistant("a1", "u1", [tool_use()], "req_1"),
+        tool_result("u2", "a1"),
+        assistant("a2", "u2", [text_block("Two files.")], "req_2"),
+        last_prompt("a2"),
+    ]
+    assert "\n\n- Bash: ls\n\n## AI\n\nTwo files." in rendered(records, calls=True)
 
 
 def test_render_follows_the_live_branch() -> None:

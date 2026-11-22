@@ -278,6 +278,12 @@ def test_previews_are_rendered_by_mdcat() -> None:
     assert "--styled" in args[args.index("--preview") + 1]
 
 
+def test_the_latest_preview_lists_the_tool_calls() -> None:
+    """A session in the middle of a turn is mostly running tools, which prose alone hides."""
+    args = picker.latest_app().fzf_args()
+    assert "--calls" in args[args.index("--preview") + 1]
+
+
 def test_an_idle_session_stands_out_from_a_busy_one(
     recent, monkeypatch: pytest.MonkeyPatch
 ) -> None:

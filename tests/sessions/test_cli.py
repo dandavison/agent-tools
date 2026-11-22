@@ -426,6 +426,11 @@ def test_cat_of_one_turn_still_holds_what_was_run(transcribed: str, run) -> None
     assert "Bash" in out
 
 
+def test_cat_calls_lists_what_was_run_without_its_output(transcribed: str, run) -> None:
+    _, out, _ = run("cat", transcribed, "--last", "--calls")
+    assert "- Bash: ls" in out and "```" not in out
+
+
 def test_cat_cannot_be_asked_for_two_different_turns(transcribed: str, run) -> None:
     code, _, err = run("cat", f"{transcribed}@u1", "--last")
     assert code == cli.EXIT_USAGE
