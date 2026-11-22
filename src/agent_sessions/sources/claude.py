@@ -80,8 +80,8 @@ class ClaudeSource:
     def live(self) -> dict[str, Running]:
         return live(self.root.parent / SESSIONS)
 
-    def render_blocks(self, chosen: list[Block], tools: bool) -> Iterator[str]:
-        return render_blocks(chosen, tools=tools)
+    def render_blocks(self, chosen: list[Block], tools: bool, calls: bool = False) -> Iterator[str]:
+        return render_blocks(chosen, tools=tools, calls=calls)
 
     def blocks(
         self, path: Path, since: str = "", tip: bool = False, whole: bool = False
@@ -534,14 +534,23 @@ def _content(node: dict[str, Any]) -> list[dict[str, Any]]:
     return [b for b in content if isinstance(b, dict)] if isinstance(content, list) else []
 
 
-def render_blocks(chosen: list[Block], tools: bool) -> Iterator[str]:
+def render_blocks(chosen: list[Block], tools: bool, calls: bool = False) -> Iterator[str]:
     """A stretch of a conversation as markdown. A formatter over `blocks`.
 
     The index holds no tool output by design, so this is the only way to see
     what was actually run. Whole sessions and single turns differ only in how
     many blocks arrive, so one formatter serves both and neither can drift.
+
+    `calls` lists each tool call as one line of a list, without its output,
+    unless `tools` shows them in full.
     """
+    listing = False
     for block in chosen:
+        if calls and not tools and isinstance(block, Ran):
+            yield ("" if listing else "\n") + f"- {_call_line(block)}\n"
+            listing = True
+            continue
+        listing = False
         match block:
             case Boundary():
                 yield f"\n---\n\n*Compacted ({block.trigger}): "
@@ -553,6 +562,21 @@ def render_blocks(chosen: list[Block], tools: bool) -> Iterator[str]:
                 yield f"\n```\n{block.output}\n```\n"
             case _:
                 pass
+
+
+# The longest a call's line is, with its "- ", ending in an ellipsis when cut.
+CALL_WIDTH = 120
+# The input that says best what a call did, by tool, in order of preference.
+# Bash's description is written for a person; its command is the fallback.
+CALL_INPUTS = ("description", "file_path", "pattern", "url", "query", "command", "prompt")
+
+
+def _call_line(ran: Ran) -> str:
+    """`Tool: what it did`, on one line: the first of `CALL_INPUTS` given, else any string."""
+    given = [ran.input.get(k) for k in CALL_INPUTS] + list(ran.input.values())
+    what = next((v for v in given if isinstance(v, str) and v.strip()), "")
+    line = f"{ran.tool}: {' '.join(what.split())}" if what else ran.tool
+    return line if len(line) <= CALL_WIDTH - 2 else line[: CALL_WIDTH - 3] + "…"
 
 
 def _result_text(content: Any) -> str:

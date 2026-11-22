@@ -93,7 +93,7 @@ def preview_args(at: str, text: str) -> list[str]:
 
 def latest_app() -> Live:
     """The fzf app over the sessions most recently active."""
-    app = _new("latest", f"{SESSIONS} cat {{1}} --styled --last 2>/dev/null", shown=5)
+    app = _new("latest", f"{SESSIONS} cat {{1}} --styled --last --calls 2>/dev/null", shown=5)
     app.filtering = True
     # The picker runs for days in its own window, and its fzf keeps the
     # bindings it started with while its callbacks run the code as it is now.

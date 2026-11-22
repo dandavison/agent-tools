@@ -27,8 +27,11 @@ class Source(Protocol):
         """Native id -> process, for whatever this agent is running right now."""
         ...
 
-    def render_blocks(self, chosen: list[Block], tools: bool) -> Iterator[str]:
+    def render_blocks(self, chosen: list[Block], tools: bool, calls: bool = False) -> Iterator[str]:
         """A stretch of a conversation as markdown, straight from the file.
+
+        `calls` lists tool calls one line each, without output, unless `tools`
+        shows them in full.
 
         Not from the index, which holds no tool output: each agent knows how its
         own transcript should read. A turn must read exactly as it reads inside

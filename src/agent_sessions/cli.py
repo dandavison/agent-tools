@@ -565,6 +565,7 @@ Examples
 )
 @click.argument("id", metavar="ID[@POINT]")
 @click.option("--tools", is_flag=True, help="Include tool calls and their output.")
+@click.option("--calls", is_flag=True, help="Include tool calls, one line each, without output.")
 @click.option("--whole", is_flag=True, help="Include branches that were abandoned.")
 @click.option("--last", is_flag=True, help="Only the most recent turn.")
 @click.option("--upto", is_flag=True, help="Everything up to the end of the point's turn.")
@@ -573,7 +574,14 @@ Examples
 )
 @click.option("--styled", is_flag=True, help="Render for a terminal with mdcat.")
 def cat(
-    id: str, tools: bool, whole: bool, last: bool, upto: bool, highlight: str | None, styled: bool
+    id: str,
+    tools: bool,
+    calls: bool,
+    whole: bool,
+    last: bool,
+    upto: bool,
+    highlight: str | None,
+    styled: bool,
 ) -> None:
     """Print a session as markdown, read from the transcript itself.
 
@@ -611,7 +619,7 @@ def cat(
         conversation = _upto(conversation, at)
     elif at or last:
         conversation = _one_turn(conversation, at, last)
-    text = "".join(source.render_blocks(conversation, tools=tools))
+    text = "".join(source.render_blocks(conversation, tools=tools, calls=calls))
     if styled:
         text = _mdcat(text)
     _write(_highlighted(text, highlight) if highlight else iter([text]))
