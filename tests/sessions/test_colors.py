@@ -57,6 +57,15 @@ def test_projects_beyond_the_palette_are_not_colored() -> None:
     assert shown[names[-1]] == "" and len(set(shown.values())) == SIZE + 1
 
 
+def test_a_project_and_its_tasks_share_a_color() -> None:
+    assert colors.assign(["temporal:stream", "agent-tools", "temporal"], now=1) == {
+        "temporal:stream": LIGHT[0],
+        "agent-tools": LIGHT[1],
+        "temporal": LIGHT[0],
+    }
+    assert colors.known(["temporal:other"]) == {"temporal:other": LIGHT[0]}
+
+
 def test_no_project_is_not_colored() -> None:
     assert colors.assign([""], now=1) == {"": ""}
 
