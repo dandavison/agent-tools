@@ -195,11 +195,11 @@ def start(
     start_session(model or agent["model"], effort or agent["effort"], flag, ctx.args)
 
 
-@cli.command("ctx")
+@cli.command("context")
 @click.argument("sources", nargs=-1, required=True)
 @click.option("--purpose", help="What the context is for.")
 @click.option("--budget", type=int, help="Maximum tokens.")
-def ctx_command(
+def context_command(
     sources: tuple[str, ...], purpose: str | None, budget: int | None
 ) -> None:
     """Print an agent's context, built from SOURCES or a RECIPE.toml, as Markdown.
@@ -222,13 +222,13 @@ def ctx_command(
     git:REPO@REV:GLOB                              matching files at a revision,
                                                    read from the repo, not its checkout
     \b
-    agent ctx --purpose "implement batch cancel" --budget 80000 issue:212 \\
+    agent context --purpose "implement batch cancel" --budget 80000 issue:212 \\
         session:claude:7e90a7c6 | agent with-input
     \b
     A recipe holds purpose, budget, sources, exclusions, provenance and optionally
     related_sessions (for agent quiz); relative paths in it are relative to it. Recipes are in ~/src/temporalio-etc/log/recipes.
     \b
-    agent ctx ~/src/temporalio-etc/log/recipes/batch-cancel.toml | agent with-input
+    agent context ~/src/temporalio-etc/log/recipes/batch-cancel.toml | agent with-input
     """
     recipe = next((Path(s) for s in sources if s.endswith(".toml")), None)
     if recipe and (len(sources) > 1 or purpose or budget):
@@ -252,7 +252,7 @@ def count_tokens_command(files: tuple[TextIO, ...]) -> None:
 
     \b
     agent count-tokens notes.md plan.md
-    agent ctx issue:212 | agent count-tokens
+    agent context issue:212 | agent count-tokens
     """
     text = "".join(f.read() for f in files) if files else sys.stdin.read()
     click.echo(tokens.estimate(text))

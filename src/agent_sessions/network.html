@@ -524,7 +524,7 @@ function Drawer({ selection, network, close }) {
 
 function SessionDetail({ s }) {
   const c = s.context;
-  const rebuild = c.recipe ? `agent ctx ${c.recipe.replace(/^\/Users\/[^/]+/, "~")} | agent with-input` : null;
+  const rebuild = c.recipe ? `agent context ${c.recipe.replace(/^\/Users\/[^/]+/, "~")} | agent with-input` : null;
   return html`
     <dl class="stats">
       <div><dt>Context</dt><dd>${tokens(s.context_tokens || 0)} of ${tokens(WINDOW)}</dd></div>

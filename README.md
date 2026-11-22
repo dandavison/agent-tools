@@ -76,11 +76,11 @@ agent from-issues -R myorg/myrepo 12 15
 ```
 
 Start an interactive agent whose input is built from sources (issues, sessions, Slack
-threads, meetings, files), with a manifest of what went in. `agent ctx --help` lists the
+threads, meetings, files), with a manifest of what went in. `agent context --help` lists the
 source types:
 
 ```
-agent ctx --purpose "fix the flaky upload test" --budget 80000 \
+agent context --purpose "fix the flaky upload test" --budget 80000 \
     issue:212 session:claude:7e90a7c6 meeting:"design review" | agent with-input
 ```
 
@@ -102,7 +102,7 @@ agent mlx-serve
 
 ## Building context
 
-`agent ctx` builds a session's context from chosen sources, and `agent prepare-session` has an
+`agent context` builds a session's context from chosen sources, and `agent prepare-session` has an
 agent choose them, checking exclusions by provenance. [`SKILL.md`](SKILL.md) gives the
 principles and the process.
 
@@ -143,7 +143,7 @@ recipe: recipes/<name>.toml\n(log repo, committed) {
   shape: document
 }
 
-ctx: agent ctx\n(deterministic) {
+ctx: agent context\n(deterministic) {
   top: 680
   left: 660
   style.stroke-dash: 3
@@ -175,7 +175,7 @@ prep -> draft: 4a. write
 prep -> a: 4b. report: manifest,\nexclusions, questions {style.stroke-dash: 3}
 a -> you: 4c. report\n8. command {style.stroke-dash: 3}
 draft -> recipe: 7. finalize on approval
-you -> ctx: 9. agent ctx <recipe> | agent with-input
+you -> ctx: 9. agent context <recipe> | agent with-input
 recipe -> ctx: 10a. sources, budget,\npurpose, exclusions
 sources -> ctx: 10b. resolved raw
 ctx -> context: 11. output
@@ -196,7 +196,7 @@ executable. `agent sessions` finds, indexes and resumes past sessions;
 | `agent run` | Run a prompt or prompt script. Model: `$AGENT_MODEL`, else `-m`, else fzf. |
 | `agent pick` | Choose a model from `config/agent-models.toml`. |
 | `agent prices-refresh` | Cache OpenRouter's model list, used for codex costs. |
-| `agent ctx` | Build an agent's context from sources or a recipe within a token budget. No compression yet. |
+| `agent context` | Build an agent's context from sources or a recipe within a token budget. No compression yet. |
 | `agent count-tokens` | Estimate Claude's tokens in files or stdin, as characters / 2.6. |
 | `agent new` | Prepare a session from a description or recipe, and start it on Enter. |
 | `agent prepare-session` | The prompt script that prepares a recipe. |

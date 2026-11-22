@@ -18,7 +18,7 @@ The full help of every command is at the end of this file, so you do not need `-
 
 - `agent run -m MODEL` runs a prompt non-interactively; the answer goes to stdout. Pass `-m`
   (or set `AGENT_MODEL`): without a terminal there is no model menu.
-- `agent ctx` prints a context as Markdown. It only reads.
+- `agent context` prints a context as Markdown. It only reads.
 - `agent prepare-session` prepares a context recipe (below).
 - `agent overview RECIPE.toml` opens a page summarising a recipe's sources in the browser.
 - `agent sessions` finds and reads past sessions (below). `agent sessions resume` starts an
@@ -35,7 +35,7 @@ the command instead.
 ## Building context
 
 A model call is stateless: a session's context is a list of messages that can be built from
-any sources, and a past transcript is only one of them. `agent ctx` treats context as a
+any sources, and a past transcript is only one of them. `agent context` treats context as a
 function of sources, a token budget and a purpose.
 
 Principles:
@@ -49,7 +49,7 @@ Principles:
 - Prefer written-down sources (log issues) to session transcripts. Use a transcript only for
   material that was never written down.
 - Choosing sources needs judgement; building the context does not. An agent chooses the
-  sources, and `agent ctx` builds the context from them deterministically. A recipe file saves
+  sources, and `agent context` builds the context from them deterministically. A recipe file saves
   the choice, so a session can be rebuilt later.
 - Exclusions are checked by provenance, not keywords: material written by a session that saw
   excluded material is itself excluded. Where only part of a source is excluded, a filtered
@@ -224,15 +224,7 @@ Options:
   --help          Show this message and exit.
 
 Commands:
-  count-tokens
-    Print Claude's tokens in FILES, or stdin, estimated as characters / 2.6.
-
-    The ratio was measured on one large context; it varies with the text.
-
-    agent count-tokens notes.md plan.md
-    agent ctx issue:212 | agent count-tokens
-
-  ctx
+  context
     Print an agent's context, built from SOURCES or a RECIPE.toml, as Markdown.
 
     It starts with a manifest of the sources and their token counts, estimated as by agent count-
@@ -252,13 +244,21 @@ Commands:
     git:REPO@REV:GLOB                              matching files at a revision,
                                                    read from the repo, not its checkout
     
-    agent ctx --purpose "implement batch cancel" --budget 80000 issue:212 \
+    agent context --purpose "implement batch cancel" --budget 80000 issue:212 \
         session:claude:7e90a7c6 | agent with-input
     
     A recipe holds purpose, budget, sources, exclusions, provenance and optionally
     related_sessions (for agent quiz); relative paths in it are relative to it. Recipes are in ~/src/temporalio-etc/log/recipes.
     
-    agent ctx ~/src/temporalio-etc/log/recipes/batch-cancel.toml | agent with-input
+    agent context ~/src/temporalio-etc/log/recipes/batch-cancel.toml | agent with-input
+
+  count-tokens
+    Print Claude's tokens in FILES, or stdin, estimated as characters / 2.6.
+
+    The ratio was measured on one large context; it varies with the text.
+
+    agent count-tokens notes.md plan.md
+    agent context issue:212 | agent count-tokens
 
   describe-issues
     Print each issue's title, then the first-line H1s of its body and comments, indented.
@@ -383,6 +383,7 @@ $ agent sessions agent "pick up the compaction work"      # your own first task
 Print a session as markdown, read from the transcript itself.
 
 - `--tools` — Include tool calls and their output.
+- `--calls` — Include tool calls, one line each, without output.
 - `--whole` — Include branches that were abandoned.
 - `--last` — Only the most recent turn.
 - `--upto` — Everything up to the end of the point's turn.
@@ -402,7 +403,7 @@ Quit a running session, as pressing C-d twice in its tmux pane would.
 
 ### `agent sessions context ID`
 
-Show the context `agent ctx` built for a session, and the command that builds it again.
+Show the context `agent context` built for a session, and the command that builds it again.
 
 ### `agent sessions forget ID`
 

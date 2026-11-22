@@ -461,13 +461,13 @@ def show(id: str, turns_only: bool, fmt: str | None, as_json: bool, quiet: bool)
 @click.argument("id")
 @format_option
 def context(id: str, fmt: str | None, as_json: bool, quiet: bool) -> None:
-    """Show the context `agent ctx` built for a session, and the command that builds it again.
+    """Show the context `agent context` built for a session, and the command that builds it again.
 
     A context is pasted as a user turn, usually the first; `at` is that turn's
     point. A session given several has each, in order. `rebuild` reads today's
     sources, and a recipe at its current version rather than the commit recorded,
     so that a session built from it picks up what has been written back since.
-    Exits 1 for a session that `agent ctx` built no context for.
+    Exits 1 for a session that `agent context` built no context for.
     """
     out = renderer(fmt, as_json, quiet)
     conn = db.connect()
@@ -478,7 +478,7 @@ def context(id: str, fmt: str | None, as_json: bool, quiet: bool) -> None:
         if (built := contexts.parse(turn["text"]))
     ]
     if not given:
-        out.warn(f"{session['id']} was not given a context that `agent ctx` built.")
+        out.warn(f"{session['id']} was not given a context that `agent context` built.")
         raise NoResults()
     if out.fmt is Format.JSON:
         out.record({"id": session["id"], "contexts": given})
@@ -494,13 +494,13 @@ def context(id: str, fmt: str | None, as_json: bool, quiet: bool) -> None:
 
 
 def _given(uuid: str, built: contexts.Context) -> dict:
-    """One context, with the `agent ctx` command line that builds it again."""
+    """One context, with the `agent context` command line that builds it again."""
     if built.recipe:
-        rebuild = ["agent", "ctx", str(built.recipe)]
+        rebuild = ["agent", "context", str(built.recipe)]
     else:
         rebuild = [
             "agent",
-            "ctx",
+            "context",
             *(["--purpose", built.purpose] if built.purpose else []),
             *(["--budget", str(built.budget)] if built.budget is not None else []),
             *(s.uri for s in built.sources),

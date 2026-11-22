@@ -1,4 +1,4 @@
-"""What a session was given: the context `agent ctx` built, and issues pasted into it.
+"""What a session was given: the context `agent context` built, and issues pasted into it.
 
 A context is what `agent with-input` pasted, which Claude records whole, inside
 `<pasted_content>`. It starts `# Context`, then, if a recipe built it,
