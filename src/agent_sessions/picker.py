@@ -20,13 +20,14 @@ import re
 import shlex
 import sqlite3
 import sys
+import time
 from dataclasses import asdict, replace
 from pathlib import Path
 
 import fzfui
 from fzfui import Config, Live
 
-from agent_sessions import db, display, index, latest, query, resume
+from agent_sessions import colors, db, display, index, latest, query, resume
 from agent_sessions.models import Running
 
 SESSIONS = f"{shlex.quote(sys.executable)} -m agent_sessions.cli"
@@ -214,10 +215,9 @@ def rows(
     )
     status = _running(accounts) if running is None else running
     if not text.strip():
-        return [
-            _row(s, s["id"], status.get(s["id"], ""), "", [])
-            for s in query.recent(conn, filters, "recent", limit)
-        ]
+        recent = query.recent(conn, filters, "recent", limit)
+        color = colors.known([s["project"] or "" for s in recent])
+        return [_row(s, s["id"], status.get(s["id"], ""), "", [], color) for s in recent]
     match = state.get("match", "substring")
     try:
         hits = query.hits(conn, text, filters, limit, match=match)
@@ -225,6 +225,7 @@ def rows(
         # A word query half typed, such as an unclosed quote.
         return []
     needles = highlighted(text)
+    color = colors.known([h["project"] or "" for h in hits])
     return [
         _row(
             h,
@@ -232,6 +233,7 @@ def rows(
             status.get(h["id"], ""),
             display.snippet(h["snippet"], text),
             needles,
+            color,
         )
         for h in hits
     ]
@@ -241,11 +243,13 @@ def latest_rows(state: dict[str, str], limit: int) -> list[str]:
     """fzf's lines for the latest sessions: `ID`, `ID` again, `running` or nothing, the wormhole
     request that goes to the session, and what is shown."""
     accounts = _accounts(state)
+    found = latest.latest(accounts, limit, running_only=state.get("others") != "shown")
+    color = colors.assign([f.session["project"] or "" for f in found], int(time.time()))
     return [
         f"{f.session['id']}\t{f.session['id']}\t{'running' if f.running else ''}\t{_going(f)}\t"
-        + _columns(f.session, f.active_at, f.running)
+        + _columns(f.session, f.active_at, f.running, color[f.session["project"] or ""])
         + f"  {' '.join(f.last.split())[:300]}"
-        for f in latest.latest(accounts, limit, running_only=state.get("others") != "shown")
+        for f in found
     ]
 
 
@@ -336,8 +340,10 @@ def _session_keys(app: Live, copied: str) -> None:
 TITLE, STATUS_WIDTH = 40, len("● busy")
 
 
-def _columns(s: dict, when: int | None, running: str) -> str:
+def _columns(s: dict, when: int | None, running: str, color: str) -> str:
     """A session's account, project, age, title and whether it is running, in columns.
+
+    The project is shown in `color`, which is the project's from `colors`.
 
     The same in every picker. A title wider than its column is cut with an
     ellipsis. Characters drawn two columns wide, such as emoji, push the
@@ -348,7 +354,8 @@ def _columns(s: dict, when: int | None, running: str) -> str:
     title = title if len(title) <= TITLE else title[: TITLE - 1] + "…"
     status = f"● {running}" if running else ""
     return (
-        f"{DIM}{account} {(s['project'] or ''):<20.20} {display.ago(when):>8}{RESET}"
+        f"{DIM}{account}{RESET} {color}{(s['project'] or ''):<20.20}{RESET}"
+        f" {DIM}{display.ago(when):>8}{RESET}"
         f"  {BOLD}{title:<{TITLE}}{RESET}"
         f"  {STATUS.get(running, '')}{status:<{STATUS_WIDTH}}{RESET}"
     )
@@ -363,8 +370,10 @@ def _running(agents: list[str]) -> dict[str, str]:
     }
 
 
-def _row(s: dict, at: str, running: str, snippet: str, needles: list[str]) -> str:
-    shown = _columns(s, s["ended_at"], running)
+def _row(
+    s: dict, at: str, running: str, snippet: str, needles: list[str], color: dict[str, str]
+) -> str:
+    shown = _columns(s, s["ended_at"], running, color[s["project"] or ""])
     if snippet:
         shown += f"  {highlight(' '.join(snippet.split()), needles)}"
     return f"{at}\t{s['id']}\t{'running' if running else ''}\t{shown}"
