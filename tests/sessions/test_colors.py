@@ -61,6 +61,13 @@ def test_no_project_is_not_colored() -> None:
     assert colors.assign([""], now=1) == {"": ""}
 
 
+def test_projects_can_be_looked_up_without_being_given_colors_or_counted_as_seen() -> None:
+    for when in range(SIZE):
+        colors.assign([f"p{when}"], now=when)
+    assert colors.known(["p0", "new"]) == {"p0": LIGHT[0], "new": ""}
+    assert colors.assign(["new"], now=SIZE) == {"new": LIGHT[0]}
+
+
 def test_the_dark_theme_uses_the_dark_palette_in_the_same_places(theme: Path) -> None:
     colors.assign(["a", "b"], now=1)
     theme.write_text("dark\n")

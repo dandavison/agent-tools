@@ -324,12 +324,13 @@ def test_search_rows_align_the_matching_text(conn) -> None:
     assert shown[0].index("It reconciles") == shown[1].index("search worktrees")
 
 
-def test_rows_show_each_project_in_its_color(conn, recent) -> None:
+def test_latest_rows_give_each_project_its_color_and_search_rows_show_it(conn, recent) -> None:
     light = [colors.escape(c) for c in colors.PALETTES["light"]]
+    assert light[0] + "wormhole" in picker.latest_rows(LATEST, 30)[0]
     found = picker.rows(conn, "", STATE, query.Filters(), 50, running={})
     shown = [r.split("\t")[-1] for r in found]
-    assert light[0] + "wormhole" in shown[0] and light[1] + "agent-tools" in shown[1]
-    assert light[0] + "wormhole" in picker.latest_rows(LATEST, 30)[0]
+    assert light[0] + "wormhole" in shown[0]
+    assert not any(c + "agent-tools" in shown[1] for c in light)
 
 
 def test_search_rows_say_whether_the_session_is_running(conn) -> None:
