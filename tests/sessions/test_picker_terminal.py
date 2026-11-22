@@ -279,16 +279,22 @@ def test_a_change_to_its_code_restarts_the_picker_as_it_was(start, tmp_path: Pat
 
 def test_alt_p_alt_w_and_alt_a_choose_the_accounts(start) -> None:
     picker = start()
+
+    def showing(ending: str, older: bool, newer: bool) -> bool:
+        """The mode line is set before the rows are reloaded, so wait for both."""
+        screen = picker.screen()
+        return (
+            screen.rstrip().endswith(ending)
+            and ("the older question" in screen) == older
+            and ("the newer question" in screen) == newer
+        )
+
     picker.key("M-w")
-    picker.until(lambda: picker.screen().rstrip().endswith(" w others"), "work only")
-    assert "the older question" in picker.screen()
-    assert "the newer question" not in picker.screen()
+    picker.until(lambda: showing(" w others", older=True, newer=False), "work only")
     picker.key("M-p")
-    picker.until(lambda: picker.screen().rstrip().endswith(" p others"), "personal only")
-    assert "the older question" not in picker.screen()
+    picker.until(lambda: showing(" p others", older=False, newer=True), "personal only")
     picker.key("M-a")
-    picker.until(lambda: picker.screen().rstrip().endswith("p w others"), "both")
-    assert "the older question" in picker.screen() and "the newer question" in picker.screen()
+    picker.until(lambda: showing("p w others", older=True, newer=True), "both")
 
 
 def test_only_running_sessions_are_shown_until_alt_comma(start, tmp_path: Path) -> None:
