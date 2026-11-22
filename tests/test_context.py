@@ -1,4 +1,4 @@
-"""Tests for agent ctx, using fake gh, agent sessions, slack-fetch, notion-fetch and tracecli."""
+"""Tests for agent context, using fake gh, agent sessions, slack-fetch, notion-fetch and tracecli."""
 
 from __future__ import annotations
 
@@ -71,7 +71,7 @@ def ctx(
     home: Path, *args: str, cwd: Path | None = None
 ) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
-        [str(AGENT), "ctx", *args],
+        [str(AGENT), "context", *args],
         capture_output=True,
         check=False,
         text=True,

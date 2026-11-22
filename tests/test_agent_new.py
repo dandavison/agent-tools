@@ -22,7 +22,7 @@ git add recipes/meeting.toml && git commit -qm recipe
 
 FAKE_AGENT = """\
 if [[ "$1" == quiz ]]; then printf '%s\\n' "$@" > "$HOME/quiz.argv"; exit; fi
-printf "context of %s" "$2"
+if [[ "$1" == context ]]; then printf "context of %s" "$2"; else exit 2; fi
 """
 
 FAKE_WITH_INPUT = """\

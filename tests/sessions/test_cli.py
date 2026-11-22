@@ -634,7 +634,7 @@ def test_context_gives_the_command_that_builds_it_again(indexed: Path, run) -> N
     [context] = orjson.loads(out)["contexts"]
     assert shlex.split(context["rebuild"]) == [
         "agent",
-        "ctx",
+        "context",
         "--purpose",
         "review the PR.",
         "--budget",
@@ -650,7 +650,7 @@ def test_a_context_from_a_recipe_is_built_again_from_the_recipe(indexed: Path, r
     _, out, _ = run("context", GIVEN, "--json")
     [context] = orjson.loads(out)["contexts"]
     assert (context["recipe"], context["commit"]) == (RECIPE, "05948a1")
-    assert context["rebuild"] == f"agent ctx {RECIPE}"
+    assert context["rebuild"] == f"agent context {RECIPE}"
 
 
 def test_context_without_purpose_or_budget_rebuilds_from_the_sources_alone(
@@ -661,7 +661,7 @@ def test_context_without_purpose_or_budget_rebuilds_from_the_sources_alone(
     [context] = orjson.loads(out)["contexts"]
     assert shlex.split(context["rebuild"]) == [
         "agent",
-        "ctx",
+        "context",
         "issue:413#issuecomment-6254016945",
         "issue:413 exclude=issuecomment-6254016945",
     ]
@@ -687,8 +687,8 @@ def test_context_for_an_agent_has_every_source_and_the_rebuild_in_full(indexed: 
     code, out, err = run("context", GIVEN, "--format", "agent")
     assert code == 0
     assert "issue:413 exclude=issuecomment-6254016945\t56113" in out
-    assert "agent ctx --purpose review. --budget 250000" in out
-    assert "agent ctx" not in err
+    assert "agent context --purpose review. --budget 250000" in out
+    assert "agent context" not in err
 
 
 def test_quiet_context_gives_the_sources_alone(indexed: Path, run) -> None:
@@ -703,4 +703,4 @@ def test_quiet_context_gives_the_sources_alone(indexed: Path, run) -> None:
 def test_a_session_given_no_context_exits_one_and_says_so(indexed: Path, run) -> None:
     code, out, err = run("context", ID)
     assert (code, out) == (1, "")
-    assert "agent ctx" in err
+    assert "agent context" in err

@@ -17,7 +17,7 @@ def test_reference_has_every_agent_and_agent_sessions_command() -> None:
     text = reference()
     for command in [
         "run",
-        "ctx",
+        "context",
         "new",
         "quiz",
         "overview",
