@@ -32,6 +32,35 @@ def test_a_context_says_its_recipe_and_sources() -> None:
     ]
 
 
+def test_a_context_says_its_purpose_and_budget() -> None:
+    built = contexts.parse(TEXT)
+    assert built is not None
+    assert (built.purpose, built.budget, built.exclusions) == ("review.", 250000, [])
+
+
+def test_a_context_built_without_purpose_or_budget_has_neither() -> None:
+    bare = TEXT.replace("Purpose: review.\n\n", "").replace(" / 250000", "")
+    built = contexts.parse(bare)
+    assert built is not None
+    assert (built.purpose, built.budget) == (None, None)
+
+
+def test_a_context_says_what_it_excluded() -> None:
+    excluded = TEXT.replace(
+        "Purpose: review.\n\n",
+        "Purpose: review\nin two lines.\n\n"
+        "Excluded. Do not read or look for the following, even where these sources link to"
+        " it:\n\n- Moe's code. Reason: independence.\n- Max's PRs. Reason: the rules.\n\n",
+    )
+    built = contexts.parse(excluded)
+    assert built is not None
+    assert built.purpose == "review\nin two lines."
+    assert built.exclusions == [
+        "Moe's code. Reason: independence.",
+        "Max's PRs. Reason: the rules.",
+    ]
+
+
 def test_a_message_that_is_not_a_context_is_none() -> None:
     assert contexts.parse("# Context\n\nTyped, not pasted.") is None
 

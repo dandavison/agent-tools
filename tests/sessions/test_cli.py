@@ -2,6 +2,7 @@
 
 import os
 import re
+import shlex
 from pathlib import Path
 
 import orjson
@@ -562,3 +563,139 @@ def test_cat_styled_without_mdcat_is_plain_markdown_with_a_warning(
     assert code == 0
     assert "second answer" in out
     assert "mdcat" in err
+
+
+# --- what a session was started from, and how to build it again -----------------
+
+GIVEN = "claude:5d0c4a11-0000-4000-8000-000000000001"
+RECIPE = "/log/recipes/moe-code-expert.toml"
+
+
+def pasted(header: str, total: str) -> str:
+    """A context as `agent with-input` pastes it."""
+    return (
+        f'<pasted_content id="ab12">\n# Context\n\n{header}'
+        "| source | included | tokens |\n|-|-|-|\n"
+        "| issue:413#issuecomment-6254016945 | raw | 2870 |\n"
+        "| issue:413 exclude=issuecomment-6254016945 | raw | 56113 |\n"
+        f"\nTotal: {total} tokens (estimated as characters / 2.6).\n\n## issue:413\n\nBody.\n\n"
+        '</pasted_content id="ab12">\n\n--\n\nStart.'
+    )
+
+
+def given(indexed: Path, *texts: str) -> None:
+    """A session whose user turns are these texts."""
+    conn = db.connect(indexed)
+    db.write_session(
+        conn,
+        Session(
+            id=GIVEN,
+            agent="claude",
+            native_id=GIVEN.split(":")[1],
+            path="/t/b.jsonl",
+            project="log",
+            title="streaming",
+            ended_at=1_785_000_100,
+            n_user_turns=len(texts),
+        ),
+    )
+    db.write_nodes(
+        conn,
+        [
+            Node(GIVEN, f"c{i}0000000", None, i, "user", i, text)
+            for i, text in enumerate(texts, start=1)
+        ],
+    )
+    conn.commit()
+    conn.close()
+
+
+def test_context_gives_the_sources_a_session_was_started_with(indexed: Path, run) -> None:
+    given(indexed, pasted("Purpose: review.\n\n", "58983 / 250000"))
+    code, out, _ = run("context", GIVEN, "--json")
+    assert code == 0
+    [context] = orjson.loads(out)["contexts"]
+    assert context["at"] == "c1000000"
+    assert (context["purpose"], context["budget"]) == ("review.", 250000)
+    assert context["sources"] == [
+        {"uri": "issue:413#issuecomment-6254016945", "tokens": 2870},
+        {"uri": "issue:413 exclude=issuecomment-6254016945", "tokens": 56113},
+    ]
+
+
+def test_context_gives_the_command_that_builds_it_again(indexed: Path, run) -> None:
+    given(indexed, pasted("Purpose: review the PR.\n\n", "58983 / 250000"))
+    _, out, _ = run("context", GIVEN, "--json")
+    [context] = orjson.loads(out)["contexts"]
+    assert shlex.split(context["rebuild"]) == [
+        "agent",
+        "ctx",
+        "--purpose",
+        "review the PR.",
+        "--budget",
+        "250000",
+        "issue:413#issuecomment-6254016945",
+        "issue:413 exclude=issuecomment-6254016945",
+    ]
+
+
+def test_a_context_from_a_recipe_is_built_again_from_the_recipe(indexed: Path, run) -> None:
+    header = f"Recipe: {RECIPE} @ 05948a1\n\nPurpose: review.\n\n"
+    given(indexed, pasted(header, "58983 / 250000"))
+    _, out, _ = run("context", GIVEN, "--json")
+    [context] = orjson.loads(out)["contexts"]
+    assert (context["recipe"], context["commit"]) == (RECIPE, "05948a1")
+    assert context["rebuild"] == f"agent ctx {RECIPE}"
+
+
+def test_context_without_purpose_or_budget_rebuilds_from_the_sources_alone(
+    indexed: Path, run
+) -> None:
+    given(indexed, pasted("", "58983"))
+    _, out, _ = run("context", GIVEN, "--json")
+    [context] = orjson.loads(out)["contexts"]
+    assert shlex.split(context["rebuild"]) == [
+        "agent",
+        "ctx",
+        "issue:413#issuecomment-6254016945",
+        "issue:413 exclude=issuecomment-6254016945",
+    ]
+
+
+def test_every_context_a_session_was_given_is_listed_in_order(indexed: Path, run) -> None:
+    given(
+        indexed,
+        pasted("Purpose: first.\n\n", "58983"),
+        "carry on",
+        pasted("Purpose: second.\n\n", "58983"),
+    )
+    _, out, _ = run("context", GIVEN, "--json")
+    contexts = orjson.loads(out)["contexts"]
+    assert [(c["at"], c["purpose"]) for c in contexts] == [
+        ("c1000000", "first."),
+        ("c3000000", "second."),
+    ]
+
+
+def test_context_for_an_agent_has_every_source_and_the_rebuild_in_full(indexed: Path, run) -> None:
+    given(indexed, pasted("Purpose: review.\n\n", "58983 / 250000"))
+    code, out, err = run("context", GIVEN, "--format", "agent")
+    assert code == 0
+    assert "issue:413 exclude=issuecomment-6254016945\t56113" in out
+    assert "agent ctx --purpose review. --budget 250000" in out
+    assert "agent ctx" not in err
+
+
+def test_quiet_context_gives_the_sources_alone(indexed: Path, run) -> None:
+    given(indexed, pasted("Purpose: review.\n\n", "58983"))
+    _, out, _ = run("context", GIVEN, "-q")
+    assert out.splitlines() == [
+        "issue:413#issuecomment-6254016945",
+        "issue:413 exclude=issuecomment-6254016945",
+    ]
+
+
+def test_a_session_given_no_context_exits_one_and_says_so(indexed: Path, run) -> None:
+    code, out, err = run("context", ID)
+    assert (code, out) == (1, "")
+    assert "agent ctx" in err
