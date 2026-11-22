@@ -105,6 +105,7 @@ sessions and finds, reads and resumes them.
     agent sessions show <id> --turns                          # read what was said
     agent sessions cat <id> --tools                           # and what was run
     agent sessions ls --source issue:413                      # built from, or pasted, issue 413
+    agent sessions context <id>                               # its context, and how to rebuild it
 
 - Output adapts to the caller: you get TSV with nothing truncated, and full ids and
   timestamps. Add `--json` for a structured payload, `-q` for bare ids. Hints and errors go to
@@ -398,6 +399,10 @@ $ agent sessions cat claude:7e90a7c6@9f3c1d20 --upto # everything up to that tur
 ### `agent sessions close ID`
 
 Quit a running session, as pressing C-d twice in its tmux pane would.
+
+### `agent sessions context ID`
+
+Show the context `agent ctx` built for a session, and the command that builds it again.
 
 ### `agent sessions forget ID`
 

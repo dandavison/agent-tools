@@ -2,7 +2,8 @@
 
 A context is what `agent with-input` pasted, which Claude records whole, inside
 `<pasted_content>`. It starts `# Context`, then, if a recipe built it,
-`Recipe: <path> @ <commit>`, and lists its sources in a manifest table.
+`Recipe: <path> @ <commit>`, then its purpose and exclusions if it has them, and
+lists its sources in a manifest table followed by their total and the budget.
 
 An issue as `gh-issue-fetch` writes it starts with YAML front matter giving its
 number and, since 2026-10-22, its url; without one it is an issue of the log repo.
@@ -25,6 +26,11 @@ RECIPE = re.compile(r"# Context\n\nRecipe: (?P<path>.+?) (?:@ (?P<commit>\w+)|\(
 MANIFEST = re.compile(
     r"^\| source \| included \| tokens \|\n\|-\|-\|-\|\n(?P<rows>(?:\|.*\|\n)*)", re.M
 )
+PURPOSE = re.compile(
+    r"^Purpose: (?P<purpose>.*?)\n\n(?=Excluded\. |\| source \| included \| tokens \|)", re.M | re.S
+)
+EXCLUDED = re.compile(r"^Excluded\. .*?:\n\n(?P<rules>.*?)\n\n\| source \|", re.M | re.S)
+BUDGET = re.compile(r"^Total: \d+ / (?P<budget>\d+) tokens", re.M)
 SLACK_THREAD = re.compile(
     r"https://(?P<workspace>[^/]+\.slack\.com)/archives/(?P<channel>\w+)/p(?P<ts>\d+)$"
 )
@@ -41,6 +47,9 @@ class Source:
 class Context:
     recipe: Path | None
     commit: str | None
+    purpose: str | None
+    budget: int | None
+    exclusions: list[str]
     sources: list[Source]
     typed: str
 
@@ -70,10 +79,20 @@ def parse(text: str) -> Context | None:
         return None
     context = pasted["context"]
     recipe = RECIPE.match(context)
+    purpose = PURPOSE.search(context)
+    excluded = EXCLUDED.search(context)
+    budget = BUDGET.search(context)
     manifest = MANIFEST.search(context)
     return Context(
         recipe=Path(recipe["path"]) if recipe else None,
         commit=recipe["commit"] if recipe else None,
+        purpose=purpose["purpose"] if purpose else None,
+        budget=int(budget["budget"]) if budget else None,
+        exclusions=(
+            [rule.strip() for rule in re.split(r"^- ", excluded["rules"], flags=re.M)[1:]]
+            if excluded
+            else []
+        ),
         sources=[_source(row) for row in manifest["rows"].splitlines()] if manifest else [],
         typed=pasted["typed"],
     )

@@ -22,6 +22,7 @@ set).
     agent sessions ls -p wormhole --since 2w             # list sessions, filtered
     agent sessions latest --account personal             # most recently active, read live
     agent sessions show claude:7e90a7c6 --turns           # turns, with context size
+    agent sessions context claude:7e90a7c6               # the context it was started from
     agent sessions tree claude:7e90a7c6                    # branch/compaction/fork topology
     agent sessions cat claude:7e90a7c6 --tools              # full transcript incl. tool calls
     agent sessions cat claude:7e90a7c6 --last                # most recent turn, as markdown

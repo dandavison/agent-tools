@@ -2,6 +2,7 @@
 
 import os
 import re
+import shlex
 import shutil
 import sqlite3
 import subprocess
@@ -22,6 +23,7 @@ from agent_sessions import (
     attend,
     attending,
     channel,
+    contexts,
     db,
     display,
     index,
@@ -109,6 +111,7 @@ Examples
   $ agent sessions ls -p temporal --since 2w
   $ agent sessions latest --account personal
   $ agent sessions show claude:7e90a7c6 --turns
+  $ agent sessions context claude:7e90a7c6
   $ agent sessions tree claude:7e90a7c6
   $ agent sessions cat claude:7e90a7c6 --tools
   $ agent sessions resume claude:7e90a7c6
@@ -452,6 +455,66 @@ def show(id: str, turns_only: bool, fmt: str | None, as_json: bool, quiet: bool)
     # something says where one goes, and this is the only place they are printed.
     at = f"@{display.point(said[-1]['uuid'])}" if said else ""
     _next(out, session["id"] + at, "cat {id} --tools", "cat --last", "tree", "resume")
+
+
+@main.command()
+@click.argument("id")
+@format_option
+def context(id: str, fmt: str | None, as_json: bool, quiet: bool) -> None:
+    """Show the context `agent ctx` built for a session, and the command that builds it again.
+
+    A context is pasted as a user turn, usually the first; `at` is that turn's
+    point. A session given several has each, in order. `rebuild` reads today's
+    sources, and a recipe at its current version rather than the commit recorded,
+    so that a session built from it picks up what has been written back since.
+    Exits 1 for a session that `agent ctx` built no context for.
+    """
+    out = renderer(fmt, as_json, quiet)
+    conn = db.connect()
+    session = _resolve(conn, id)
+    given = [
+        _given(turn["uuid"], built)
+        for turn in query.turns(conn, session["id"])
+        if (built := contexts.parse(turn["text"]))
+    ]
+    if not given:
+        out.warn(f"{session['id']} was not given a context that `agent ctx` built.")
+        raise NoResults()
+    if out.fmt is Format.JSON:
+        out.record({"id": session["id"], "contexts": given})
+        return
+    for i, record in enumerate(given):
+        if i:
+            out.line("")
+        if out.fmt is not Format.QUIET:
+            out.record({k: v for k, v in record.items() if k != "sources"})
+            out.line("")
+        out.table(record["sources"], quiet_key="uri")
+    _next(out, f"{session['id']}@{given[0]['at']}", "cat {id}", "show", "resume")
+
+
+def _given(uuid: str, built: contexts.Context) -> dict:
+    """One context, with the `agent ctx` command line that builds it again."""
+    if built.recipe:
+        rebuild = ["agent", "ctx", str(built.recipe)]
+    else:
+        rebuild = [
+            "agent",
+            "ctx",
+            *(["--purpose", built.purpose] if built.purpose else []),
+            *(["--budget", str(built.budget)] if built.budget is not None else []),
+            *(s.uri for s in built.sources),
+        ]
+    return {
+        "at": display.point(uuid),
+        "recipe": str(built.recipe) if built.recipe else None,
+        "commit": built.commit,
+        "purpose": built.purpose,
+        "budget": built.budget,
+        "exclusions": built.exclusions,
+        "rebuild": shlex.join(rebuild),
+        "sources": [{"uri": s.uri, "tokens": s.tokens} for s in built.sources],
+    }
 
 
 @main.command()
