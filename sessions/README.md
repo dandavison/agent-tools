@@ -56,8 +56,9 @@ transfers it to the other account, alt-p, alt-w and alt-a choose the accounts
 as in `search`, and ctrl-r rereads the transcripts.
 
 `agent sessions-window` switches to the picker's own tmux window, opening it if
-need be, so the picker is found as it was left; `agent sessions-window toggle`
-goes back to the last window from it.
+need be, so the picker is found as it was left, and has it refresh;
+`agent sessions-window toggle` goes back to the last window from it. Nothing
+runs while the picker is out of sight: it refreshes only then and on ctrl-r.
 
 ## Web UI
 

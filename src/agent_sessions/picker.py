@@ -38,8 +38,6 @@ ACCOUNTS = {"claude": "w", "claude-personal": "p"}
 
 # More than a terminal shows, so that typing to filter them finds something.
 LATEST_LIMIT = 30
-# Seconds between rereads of the transcripts, so the list keeps up with them.
-LATEST_REFRESH = 5
 # The prompt while writing a message to send.
 SEND_PROMPT = "send> "
 
@@ -96,9 +94,6 @@ def latest_app() -> Live:
     """The fzf app over the sessions most recently active."""
     app = _new("latest", f"{SESSIONS} cat {{1}} --styled --last 2>/dev/null", shown=5)
     app.filtering = True
-    app.refresh_every = LATEST_REFRESH
-    # A refresh reorders the rows; the cursor stays on the session it was on.
-    app.track = "1"
     # The picker runs for days in its own window, and its fzf keeps the
     # bindings it started with while its callbacks run the code as it is now.
     app.restart_when_changed = [Path(__file__).parent, Path(fzfui.__file__).parent]

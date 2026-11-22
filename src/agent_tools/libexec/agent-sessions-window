@@ -3,21 +3,33 @@
 # agent sessions-window [show|toggle]
 #
 # Switch to the tmux window of the picker of the agent sessions most recently
-# active, opening it if need be. The picker keeps running there, so coming
-# back finds it as it was left. With toggle, from that window go back to the
-# last one. Plain tmux rather than agent, so that a key bound to it acts at
-# once: starting Python would take longer than everything else here.
+# active, opening it if need be, and have the picker refresh. The picker keeps
+# running there, so coming back finds it as it was left, brought up to date.
+# With toggle, from that window go back to the last one. Plain tmux rather
+# than agent, so that a key bound to it acts at once: starting Python would
+# take longer than everything else here.
 #
-# AGENT_SESSIONS_TMUX_SOCKET names a tmux server other than the default, and
-# AGENT_SESSIONS_PICKER the command a new window runs; both are for tests.
+# The picker's fzf listens on a known socket, which is how it is told to
+# refresh: by running what ctrl-r runs. The window is shown first and the
+# rows updated just after, rather than the switch waiting for them.
+#
+# AGENT_SESSIONS_TMUX_SOCKET names a tmux server other than the default,
+# AGENT_SESSIONS_PICKER the command a new window runs, and
+# AGENT_SESSIONS_PICKER_SOCKET the picker's socket; all three are for tests.
 
 set -euo pipefail
 
 mode="${1:-show}"
+socket="${AGENT_SESSIONS_PICKER_SOCKET:-/tmp/agent-sessions-$(id -u).sock}"
 tmux=(tmux)
 if [[ -n "${AGENT_SESSIONS_TMUX_SOCKET:-}" ]]; then
     tmux+=(-L "$AGENT_SESSIONS_TMUX_SOCKET")
 fi
+
+refresh() {
+    curl -sf --max-time 1 --unix-socket "$socket" -XPOST localhost -d 'trigger(ctrl-r)' \
+        >/dev/null || true
+}
 
 session=$("${tmux[@]}" display-message -p '#{session_id}')
 found=$("${tmux[@]}" list-windows -t "$session" -F '#{window_id} #{window_active} #{@agent-sessions}' |
@@ -25,10 +37,15 @@ found=$("${tmux[@]}" list-windows -t "$session" -F '#{window_id} #{window_active
 
 if [[ -z "$found" ]]; then
     window=$("${tmux[@]}" new-window -P -F '#{window_id}' -t "$session" -n sessions \
+        -e "FZFUI_LISTEN=$socket" \
         "${AGENT_SESSIONS_PICKER:-${SHELL:-zsh} -ic 'agent sessions latest'}")
-    "${tmux[@]}" set-option -w -t "$window" @agent-sessions latest
+    # A picker that has already exited has taken its window with it.
+    "${tmux[@]}" set-option -w -t "$window" @agent-sessions latest 2>/dev/null || true
 elif [[ "${found#* }" != 1 ]]; then
     "${tmux[@]}" select-window -t "${found% *}"
+    refresh
 elif [[ "$mode" == toggle ]]; then
     "${tmux[@]}" last-window -t "$session"
+else
+    refresh
 fi
