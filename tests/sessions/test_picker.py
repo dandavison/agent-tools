@@ -8,7 +8,7 @@ from pathlib import Path
 import fzfui
 import pytest
 
-from agent_sessions import db, latest, picker, query
+from agent_sessions import colors, db, latest, picker, query
 from agent_sessions.models import Node, Said, Session
 
 NOW = 1_785_000_000
@@ -322,6 +322,14 @@ def test_search_rows_align_the_matching_text(conn) -> None:
     found = picker.rows(conn, "worktrees", STATE, query.Filters(), 50, running={})
     shown = [PLAIN.sub("", r.split("\t")[-1]) for r in found]
     assert shown[0].index("It reconciles") == shown[1].index("search worktrees")
+
+
+def test_rows_show_each_project_in_its_color(conn, recent) -> None:
+    light = [colors.escape(c) for c in colors.PALETTES["light"]]
+    found = picker.rows(conn, "", STATE, query.Filters(), 50, running={})
+    shown = [r.split("\t")[-1] for r in found]
+    assert light[0] + "wormhole" in shown[0] and light[1] + "agent-tools" in shown[1]
+    assert light[0] + "wormhole" in picker.latest_rows(LATEST, 30)[0]
 
 
 def test_search_rows_say_whether_the_session_is_running(conn) -> None:

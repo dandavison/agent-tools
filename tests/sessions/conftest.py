@@ -9,7 +9,7 @@ from typing import Any
 import orjson
 import pytest
 
-from agent_sessions import limits
+from agent_sessions import colors, limits
 from agent_sessions.sources import claude_close
 
 SESSION = "7e90a7c6-ce43-4dfd-9d7c-8eb01ac7ccf2"
@@ -155,6 +155,15 @@ def _own_ledger(tmp_path, monkeypatch):
     monkeypatch.setattr(limits, "HOME", tmp_path)
     monkeypatch.setattr(limits, "BREAKER", tmp_path / "tripped")
     monkeypatch.setattr(limits, "LEDGER", tmp_path / "spending.jsonl")
+
+
+@pytest.fixture(autouse=True)
+def _own_colors(tmp_path, monkeypatch):
+    """Projects' colors are kept in a file of the test's own, in the light theme."""
+    theme = tmp_path / "theme-current"
+    theme.write_text("light\n")
+    monkeypatch.setattr(colors, "PATH", tmp_path / "colors.json")
+    monkeypatch.setattr(colors, "THEME", theme)
 
 
 # --- a running Claude session in a tmux pane, faked -----------------------------
