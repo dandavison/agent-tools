@@ -69,6 +69,7 @@ def rows(conn, text: str, **state: str) -> list[list[str]]:
 def test_a_row_is_the_point_to_resume_at_the_session_and_what_is_shown(conn) -> None:
     [row] = rows(conn, "reconciles")
     assert row[:2] == ["claude:w1@a1", "claude:w1"]
+    assert len(row) == 5 and row[3] == ""
     shown = PLAIN.sub("", row[-1])
     assert "wormhole" in shown and "relocating worktrees" in shown and "reconciles" in shown
 
@@ -125,16 +126,49 @@ def bound(args: list[str]) -> dict[str, str]:
     return dict(args[i + 1].split(":", 1) for i, a in enumerate(args) if a == "--bind")
 
 
-def test_enter_resumes_the_session_and_alt_enter_the_turn() -> None:
-    keys = bound(picker.build(here="wormhole").fzf_args())
-    assert keys["enter"] == f"become({SESSIONS} resume {{2}})"
-    assert keys["alt-enter"] == f"become({SESSIONS} resume {{1}})"
+def test_one_app_lists_the_latest_sessions_and_searches_on_ctrl_s() -> None:
+    app = picker.app(here="wormhole")
+    args = app.fzf_args()
+    assert "--disabled" not in args
+    assert bound(args)["start"].startswith("unbind(change)+")
+    assert bound(args)["ctrl-s"] == app.switch_action()
 
 
-def test_the_preview_is_chosen_for_the_row_and_query() -> None:
-    args = picker.build(here=None).fzf_args()
-    preview = args[args.index("--preview") + 1]
-    assert preview.endswith("-m agent_sessions.picker preview {1} {q}")
+def test_search_starts_the_app_searching_and_latest_starts_it_listing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    started: list[tuple[str, bool]] = []
+    monkeypatch.setattr(
+        fzfui.Live,
+        "run",
+        lambda self, query="", values=None, searching=False: (
+            started.append((query, searching)) or 0
+        ),
+    )
+    picker.run("worktrees", None, False, False, None, query.Filters(), 50)
+    picker.run_latest(None)
+    assert started == [("worktrees", True), ("", False)]
+
+
+def test_enter_goes_to_the_session_and_alt_enter_resumes_at_the_turn() -> None:
+    keys = bound(picker.app(here="wormhole").fzf_args())
+    assert f"execute({SESSIONS} resume \\{{2}} || read -rsn1)" in keys["enter"]
+    assert keys["alt-enter"] == f"execute({SESSIONS} resume {{1}} || read -rsn1)"
+
+
+def test_esc_while_searching_goes_back_to_the_list() -> None:
+    app = picker.app(here=None)
+    esc = bound(app.fzf_args())["esc"]
+    assert f"$FZF_PROMPT == {shlex.quote(app.search_prompt)}" in esc
+    assert "_switch" in esc
+
+
+def test_the_preview_is_chosen_for_the_mode() -> None:
+    app = picker.app(here=None)
+    args = app.fzf_args()
+    assert "--last --calls" in args[args.index("--preview") + 1]
+    assert app.search_preview is not None
+    assert app.search_preview.endswith("-m agent_sessions.picker preview {1} {q}")
 
 
 def test_a_preview_of_a_matching_turn_has_the_match_in_view() -> None:
@@ -153,32 +187,28 @@ def test_a_preview_of_a_recent_session_is_its_last_turn() -> None:
 
 
 def test_the_mode_line_shows_the_accounts_searched() -> None:
-    args = picker.build(here="wormhole").fzf_args()
+    args = picker.app(here="wormhole").fzf_args()
     assert args[args.index("--footer") + 1] == "p w"
 
 
 def test_alt_dot_limits_to_the_project_run_in() -> None:
-    assert "_toggle scope" in bound(picker.build(here="wormhole").fzf_args())["alt-."]
+    assert "_toggle scope" in bound(picker.app(here="wormhole").fzf_args())["alt-."]
 
 
 def test_outside_a_project_there_is_no_project_to_limit_to() -> None:
-    assert "alt-." not in bound(picker.build(here=None).fzf_args())
+    assert "alt-." not in bound(picker.app(here=None).fzf_args())
 
 
 def test_accounts_are_chosen_by_key_and_matching_is_toggled() -> None:
-    keys = bound(picker.build(here=None).fzf_args())
+    keys = bound(picker.app(here=None).fzf_args())
     assert keys["alt-p"].endswith("_toggle accounts personal)")
     assert keys["alt-w"].endswith("_toggle accounts work)")
     assert keys["alt-a"].endswith("_toggle accounts both)")
     assert "_toggle match" in keys["alt-m"]
 
 
-def test_the_index_is_brought_up_to_date_while_searching() -> None:
-    assert f"{SESSIONS} sync -q" in picker.build(here=None)._background
-
-
 def test_typing_does_not_lose_line_editing_keys() -> None:
-    keys = bound(picker.build(here="wormhole").fzf_args())
+    keys = bound(picker.app(here="wormhole").fzf_args())
     assert not {"ctrl-a", "ctrl-e", "ctrl-w", "ctrl-u", "ctrl-f", "ctrl-b"} & set(keys)
 
 
@@ -241,46 +271,41 @@ def test_latest_shows_only_running_sessions_unless_others_are_shown(recent) -> N
 
 
 def test_latest_starts_with_only_running_sessions_and_alt_comma_shows_others() -> None:
-    args = picker.latest_app().fzf_args()
+    args = picker.app(here=None).fzf_args()
     assert args[args.index("--footer") + 1] == "p w"
     assert bound(args)["alt-,"].endswith("_toggle others)")
 
 
-def test_latest_is_filtered_by_fzf_not_rerun() -> None:
-    args = picker.latest_app().fzf_args()
-    assert "--disabled" not in args and "change" not in bound(args)
-
-
 def test_latest_account_keys_are_those_of_search() -> None:
-    keys = bound(picker.latest_app().fzf_args())
+    keys = bound(picker.app(here=None).fzf_args())
     assert keys["alt-p"].endswith("_toggle accounts personal)")
     assert keys["alt-w"].endswith("_toggle accounts work)")
     assert keys["alt-a"].endswith("_toggle accounts both)")
 
 
 def test_latest_closes_and_transfers_then_reloads() -> None:
-    app = picker.latest_app()
+    app = picker.app(here=None)
     keys = bound(app.fzf_args())
-    assert f"{SESSIONS} close {{1}}" in keys["alt-x"]
-    assert f"{SESSIONS} transfer {{1}}" in keys["alt-t"]
+    assert f"{SESSIONS} close {{2}}" in keys["alt-x"]
+    assert f"{SESSIONS} transfer {{2}}" in keys["alt-t"]
     assert keys["alt-x"].endswith(app.reload_action())
     assert keys["alt-t"].endswith(app.reload_action())
 
 
-def test_latest_brings_the_index_up_to_date_once_as_it_starts() -> None:
-    assert picker.latest_app()._background == [f"{SESSIONS} sync -q"]
+def test_the_index_is_brought_up_to_date_once_as_it_starts() -> None:
+    assert picker.app(here=None)._background == [f"{SESSIONS} sync -q"]
 
 
 def test_previews_are_rendered_by_mdcat() -> None:
     assert "--styled" in picker.preview_args("claude:w1@a1", "x")
     assert "--styled" in picker.preview_args("claude:w1", "")
-    args = picker.latest_app().fzf_args()
+    args = picker.app(here=None).fzf_args()
     assert "--styled" in args[args.index("--preview") + 1]
 
 
 def test_the_latest_preview_lists_the_tool_calls() -> None:
     """A session in the middle of a turn is mostly running tools, which prose alone hides."""
-    args = picker.latest_app().fzf_args()
+    args = picker.app(here=None).fzf_args()
     assert "--calls" in args[args.index("--preview") + 1]
 
 
@@ -301,13 +326,13 @@ def test_an_idle_session_stands_out_from_a_busy_one(
 
 def test_latest_refreshes_when_asked_and_not_by_itself() -> None:
     """Nothing runs in the background; ctrl-r, and switching to the picker's window, refresh it."""
-    app = picker.latest_app()
+    app = picker.app(here=None)
     assert app.refresh_every is None
     assert bound(app.fzf_args())["ctrl-r"] == app.reload_action()
 
 
 def test_latest_restarts_when_its_code_or_fzfuis_changes() -> None:
-    watched = picker.latest_app().restart_when_changed
+    watched = picker.app(here=None).restart_when_changed
     assert Path(picker.__file__).parent in watched
     assert Path(fzfui.__file__).parent in watched
 
@@ -348,7 +373,7 @@ def test_search_rows_say_whether_the_session_is_running(conn) -> None:
 
 
 def test_the_preview_takes_most_of_the_screen() -> None:
-    for app in (picker.build(here=None), picker.latest_app()):
+    for app in (picker.app(here=None), picker.app(here=None)):
         args = app.fzf_args()
         assert args[args.index("--preview-window") + 1].startswith("up,70%")
 
@@ -357,15 +382,15 @@ def test_the_preview_takes_most_of_the_screen() -> None:
 
 
 def test_enter_sends_the_message_when_writing_one_and_resumes_otherwise() -> None:
-    enter = bound(picker.latest_app().fzf_args())["enter"]
-    assert f"{SESSIONS} send \\{{1}} \\{{q}}" in enter
+    enter = bound(picker.app(here=None).fzf_args())["enter"]
+    assert f"{SESSIONS} send \\{{2}} \\{{q}}" in enter
     assert "refresh-preview" in enter
     assert "execute-silent(curl -sf -X POST \\{4})" in enter
-    assert f"execute({SESSIONS} resume \\{{1}} || read -rsn1)" in enter
+    assert f"execute({SESSIONS} resume \\{{2}} || read -rsn1)" in enter
 
 
 def test_esc_while_writing_a_message_goes_back_to_filtering() -> None:
-    esc = bound(picker.latest_app().fzf_args())["esc"]
+    esc = bound(picker.app(here=None).fzf_args())["esc"]
     assert "enable-search" in esc and "abort" in esc
 
 
@@ -376,7 +401,7 @@ def test_a_message_reaches_send_as_one_argument() -> None:
     message would be split into words. Escaped, they are filled in when fzf
     runs the echoed action.
     """
-    enter = bound(picker.latest_app().fzf_args())["enter"]
+    enter = bound(picker.app(here=None).fzf_args())["enter"]
     echoed = re.findall(r"echo '([^']*)'", enter)
     assert echoed
     assert all(re.search(r"(?<!\\)\{[^}]*\}", action) is None for action in echoed)
@@ -392,7 +417,7 @@ def test_a_row_says_whether_its_session_is_running(recent, conn) -> None:
 
 
 def test_alt_s_on_a_running_session_goes_to_it_rather_than_writing_a_message() -> None:
-    alt_s = bound(picker.latest_app().fzf_args())["alt-s"]
+    alt_s = bound(picker.app(here=None).fzf_args())["alt-s"]
     assert alt_s.startswith("transform:if [[ {3} != running ]]")
     assert f"change-prompt({picker.SEND_PROMPT})" in alt_s
     assert "execute-silent(curl -sf -X POST \\{4})" in alt_s
