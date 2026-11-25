@@ -1,4 +1,4 @@
-"""The latest picker lives in a tmux window of its own, so leaving it keeps it as it was.
+"""The picker lives in a tmux window of its own, so leaving it keeps it as it was.
 
 `agent sessions-window` switches to that window. It is plain tmux, so that the
 key it is bound to acts at once.

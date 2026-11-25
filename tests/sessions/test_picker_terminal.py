@@ -1,4 +1,4 @@
-"""The latest picker driven in a terminal: real fzf in tmux, typed at like a person.
+"""The picker driven in a terminal: real fzf in tmux, typed at like a person.
 
 What the session commands are asked to do is recorded rather than done, so no
 session is touched. These catch what the fzf command line alone cannot show:

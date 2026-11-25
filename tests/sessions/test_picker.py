@@ -378,7 +378,7 @@ def test_the_preview_takes_most_of_the_screen() -> None:
         assert args[args.index("--preview-window") + 1].startswith("up,70%")
 
 
-# --- sending a message from the latest picker -----------------------------------
+# --- sending a message from the list of latest sessions--------------------------------
 
 
 def test_enter_sends_the_message_when_writing_one_and_resumes_otherwise() -> None:
@@ -417,8 +417,10 @@ def test_a_row_says_whether_its_session_is_running(recent, conn) -> None:
 
 
 def test_alt_s_on_a_running_session_goes_to_it_rather_than_writing_a_message() -> None:
-    alt_s = bound(picker.app(here=None).fzf_args())["alt-s"]
-    assert alt_s.startswith("transform:if [[ {3} != running ]]")
+    app = picker.app(here=None)
+    alt_s = bound(app.fzf_args())["alt-s"]
+    assert f"$FZF_PROMPT == {shlex.quote(app.search_prompt)} ]]; then echo ignore;" in alt_s
+    assert "elif [[ {3} != running ]]" in alt_s
     assert f"change-prompt({picker.SEND_PROMPT})" in alt_s
     assert "execute-silent(curl -sf -X POST \\{4})" in alt_s
 

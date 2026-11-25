@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The latest picker over fixture transcripts, with the session commands it runs recorded instead.
+"""The picker over fixture transcripts, with the session commands it runs recorded instead.
 
 The terminal tests run this, and fzf calls back into it, so every process the
 picker starts sees the same fixtures. Configured by the environment:
@@ -47,8 +47,7 @@ if delay := float(os.environ.get("PICKER_DELAY", "0")):
 
     latest.latest = slowly
 
-app = picker.app(here=None)
-app.callback = [sys.executable, __file__]
+app = picker.app(here=None, callback=[sys.executable, __file__])
 if watched := os.environ.get("PICKER_WATCH"):
     app.restart_when_changed = [Path(watched)]
 if sys.argv[1:]:

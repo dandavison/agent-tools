@@ -4,7 +4,7 @@ A project keeps its palette slot while it keeps being shown. A project not seen
 before gets the best free slot or, when none is free, the slot of the project
 seen longest ago. So the most recently shown projects never share a color, and
 a project's color changes only after it has gone unseen for a while. Only the
-latest picker gives out slots; the search picker shows the slots projects have.
+latest sessions give out slots; search results show the slots projects have.
 
 Each theme has its own palette, ordered best first, and slot i of one is the
 same color in spirit as slot i of the other: blue, red, teal and so on. Green
@@ -72,7 +72,7 @@ def assign(projects: list[str], now: int) -> dict[str, str]:
 def known(projects: list[str]) -> dict[str, str]:
     """Each project's escape sequence if it has a slot, otherwise "", recording nothing.
 
-    For the search picker: its hits span projects not used for months, which
+    For search results: they span projects not used for months, which
     would otherwise take the slots of projects in use.
     """
     palette = [escape(c) for c in PALETTES[_theme()]]
