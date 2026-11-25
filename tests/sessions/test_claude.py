@@ -176,6 +176,17 @@ def test_branch_point_is_marked(tmp_path: Path) -> None:
     assert not nodes["a3"].is_branch_point
 
 
+def test_blocks_through_a_point_follow_its_branch_to_where_that_ends() -> None:
+    """A search finds text on abandoned branches, so its point must be readable in place."""
+    said = [b.text for b in blocks(branched(), through="u2") if isinstance(b, Said)]
+    assert said == ["first question", "first answer", "abandoned question", "abandoned answer"]
+
+
+def test_blocks_through_a_point_on_the_live_thread_are_the_live_thread() -> None:
+    said = [b.text for b in blocks(branched(), through="u1") if isinstance(b, Said)]
+    assert said[-1] == "live answer" and "abandoned question" not in said
+
+
 def test_abandoned_branches_are_still_searchable(tmp_path: Path) -> None:
     texts = [n.text for n in ingest(tmp_path, branched()).nodes if n.text]
     assert "abandoned question" in texts

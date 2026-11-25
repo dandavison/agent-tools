@@ -355,20 +355,8 @@ def test_status_counts_sessions_not_the_tool(indexed: Path, run) -> None:
 # --- one turn, rather than the whole session -------------------------------
 
 
-@pytest.fixture
-def transcribed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> str:
-    """A session whose transcript is really on disk, which is what `cat` reads."""
-    records = [
-        user("u1", None, "first question"),
-        assistant("a1", "u1", [text_block("first answer")], "req_1"),
-        user("u2", "a1", "second question"),
-        assistant("a2", "u2", [tool_use("Bash")], "req_2"),
-        # Written mid-turn, as the real thing writes it: what the turn appends
-        # next comes after it in the file and is not on the branch it names.
-        last_prompt("a2"),
-        tool_result("r2", "a2"),
-        assistant("a3", "r2", [text_block("second answer")], "req_2"),
-    ]
+def _transcribe(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, records: list) -> str:
+    """A session whose transcript is really on disk, which is what `cat` reads, and indexed."""
     project = tmp_path / "-Users-dan-src-wormhole"
     project.mkdir()
     path = project / f"{SESSION}.jsonl"
@@ -384,6 +372,43 @@ def transcribed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> str:
     conn.close()
     monkeypatch.setattr(db, "DB_PATH", index_path)
     return delta.session.id
+
+
+@pytest.fixture
+def transcribed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> str:
+    return _transcribe(
+        tmp_path,
+        monkeypatch,
+        [
+            user("u1", None, "first question"),
+            assistant("a1", "u1", [text_block("first answer")], "req_1"),
+            user("u2", "a1", "second question"),
+            assistant("a2", "u2", [tool_use("Bash")], "req_2"),
+            # Written mid-turn, as the real thing writes it: what the turn appends
+            # next comes after it in the file and is not on the branch it names.
+            last_prompt("a2"),
+            tool_result("r2", "a2"),
+            assistant("a3", "r2", [text_block("second answer")], "req_2"),
+        ],
+    )
+
+
+@pytest.fixture
+def rewound(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> str:
+    """A session rewound to after its first answer, and asked something else."""
+    return _transcribe(
+        tmp_path,
+        monkeypatch,
+        [
+            user("u1", None, "first question"),
+            assistant("a1", "u1", [text_block("first answer")], "req_1"),
+            user("u2", "a1", "abandoned question"),
+            assistant("a2", "u2", [text_block("abandoned answer")], "req_2"),
+            user("u3", "a1", "live question"),
+            assistant("a3", "u3", [text_block("live answer")], "req_3"),
+            last_prompt("a3"),
+        ],
+    )
 
 
 def test_cat_last_is_the_final_turn_alone(transcribed: str, run) -> None:
@@ -429,6 +454,22 @@ def test_cat_of_one_turn_still_holds_what_was_run(transcribed: str, run) -> None
 def test_cat_calls_lists_what_was_run_without_its_output(transcribed: str, run) -> None:
     _, out, _ = run("cat", transcribed, "--last", "--calls")
     assert "- Bash: ls" in out and "```" not in out
+
+
+@pytest.mark.parametrize("point", ["u2", "a2"])
+def test_cat_at_a_point_on_an_abandoned_branch_is_its_turn_there(
+    rewound: str, run, point: str
+) -> None:
+    code, out, _ = run("cat", f"{rewound}@{point}")
+    assert code == 0
+    assert "abandoned question" in out and "abandoned answer" in out
+    assert "live" not in out
+    assert "on a branch that was abandoned" in out
+
+
+def test_cat_at_a_point_on_the_live_thread_says_nothing_of_branches(rewound: str, run) -> None:
+    _, out, _ = run("cat", f"{rewound}@a3")
+    assert "live answer" in out and "branch" not in out
 
 
 def test_cat_cannot_be_asked_for_two_different_turns(transcribed: str, run) -> None:
