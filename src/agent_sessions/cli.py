@@ -615,11 +615,23 @@ def cat(
     if not path.exists():
         raise click.UsageError(f"{path} is gone. Run `agent sessions sync`.")
     conversation = source.blocks(path, tip=True, whole=whole)
+    abandoned = False
+    if at and not upto and models.turn_at(conversation, at) is None:
+        # Search finds points on branches that were abandoned: read one there.
+        try:
+            conversation = source.blocks(path, through=at)
+        except KeyError:
+            raise click.UsageError(
+                f"{display.point(at)} is indexed but not in {path}. Run `agent sessions sync`."
+            ) from None
+        abandoned = True
     if upto:
         conversation = _upto(conversation, at)
     elif at or last:
         conversation = _one_turn(conversation, at, last)
     text = "".join(source.render_blocks(conversation, tools=tools, calls=calls))
+    if abandoned:
+        text = "*This turn is on a branch that was abandoned.*\n" + text
     if styled:
         text = _mdcat(text)
     _write(_highlighted(text, highlight) if highlight else iter([text]))

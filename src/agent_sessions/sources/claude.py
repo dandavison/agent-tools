@@ -84,9 +84,14 @@ class ClaudeSource:
         return render_blocks(chosen, tools=tools, calls=calls)
 
     def blocks(
-        self, path: Path, since: str = "", tip: bool = False, whole: bool = False
+        self,
+        path: Path,
+        since: str = "",
+        tip: bool = False,
+        whole: bool = False,
+        through: str = "",
     ) -> list[Block]:
-        return blocks(_read(path), since=since, tip=tip, whole=whole)
+        return blocks(_read(path), since=since, tip=tip, whole=whole, through=through)
 
     def leaf(self, path: Path) -> str:
         return leaf(_read(path))
@@ -278,6 +283,23 @@ def _active_branch(
     return _thread_to(by_uuid, appended[-1] if appended else leaf)
 
 
+def _branch_through(nodes: list[dict[str, Any]], point: str) -> list[dict[str, Any]]:
+    """The thread from the root through `point` to the last record written below it.
+
+    Where a branch below the point splits again, the one written to last is
+    taken, as the live thread is taken where nothing says otherwise.
+    """
+    by_uuid = {n["uuid"]: n for n in nodes}
+    if point not in by_uuid:
+        raise KeyError(f"{point} is not in this transcript")
+    below = {point}
+    for node in nodes:
+        if node.get("parentUuid") in below:
+            below.add(node["uuid"])
+    end = next(n for n in reversed(nodes) if n["uuid"] in below)
+    return _thread_to(by_uuid, end)
+
+
 def _appended_after_the_leaf(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """The nodes written after the leaf was, which is everything it cannot know."""
     recorded = max(
@@ -454,7 +476,11 @@ def _epoch(timestamp: str | None) -> int | None:
 
 
 def blocks(
-    records: list[dict[str, Any]], whole: bool = False, since: str = "", tip: bool = False
+    records: list[dict[str, Any]],
+    whole: bool = False,
+    since: str = "",
+    tip: bool = False,
+    through: str = "",
 ) -> list[Block]:
     """The conversation, in the order it happened, as the shape a reader wants.
 
@@ -466,9 +492,12 @@ def blocks(
     A call and its result arrive on separate records and are put back together
     here, because no reader has ever wanted them apart. `since` gives only what
     came after a point, which is how a turn just run is told from the rest.
+    `through` gives the branch a point is on, to where that branch ends.
     """
     nodes = [r for r in records if r.get("type") in NODE_TYPES and r.get("uuid")]
-    if not whole:
+    if through:
+        nodes = _branch_through(nodes, through)
+    elif not whole:
         nodes = _active_branch(records, nodes, tip=tip)
     if since:
         nodes = _after(nodes, since)

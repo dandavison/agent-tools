@@ -57,7 +57,12 @@ class Source(Protocol):
         ...
 
     def blocks(
-        self, path: Path, since: str = "", tip: bool = False, whole: bool = False
+        self,
+        path: Path,
+        since: str = "",
+        tip: bool = False,
+        whole: bool = False,
+        through: str = "",
     ) -> list[Block]:
         """The conversation as blocks, which is what every reader wants.
 
@@ -69,6 +74,10 @@ class Source(Protocol):
         reader wants the branch; asking what the session has ever taken in does
         not, because a compaction starts a new root and everything said before
         it stops being reachable.
+
+        `through` takes the branch a point is on instead of the live one, to
+        where that branch ends: a point on a branch that was abandoned is found
+        by search, and is read where it is.
         """
         ...
 
