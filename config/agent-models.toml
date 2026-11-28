@@ -93,6 +93,7 @@ effort = "medium"  # codex's default for the model
 name = "neon"
 harness = "agy"
 model = "gemini-4-neon"
+openrouter = "google/gemini-4-neon"
 efforts = ["low", "medium", "high", "xhigh"]
 effort = "medium"  # agy's own default for the model is not known
 
