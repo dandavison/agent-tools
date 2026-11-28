@@ -281,7 +281,8 @@ def search(
     turn (which forks). alt-. limits the search to the project run in, alt-p
     shows only the personal account, alt-w only the work one and alt-a both,
     alt-m switches to word matching; the bottom line shows which are in force.
-    esc goes to the latest sessions, and ctrl-s back; alt-h lists the keys.
+    alt-/ toggles between this search and the latest sessions; alt-h lists
+    the keys.
 
     By default every word of QUERY, or "quoted phrase", must occur in one
     message, ignoring case, and the most recent match comes first. Punctuation
@@ -349,7 +350,7 @@ def search(
         _next(out, hits[0]["id"], "show {id} --turns", "cat --tools", "tree", "resume")
 
 
-# More than a terminal shows, so that filtering them with ctrl-s finds something.
+# More matches than a terminal shows, to scroll through.
 PICKER_LIMIT = 200
 
 
@@ -402,8 +403,8 @@ def latest_sessions(account: str, limit: int, fmt: str | None, as_json: bool, qu
     instead, of the sessions running now until alt-, shows the others too:
     enter goes to the session, alt-x closes it, alt-t transfers it to the other
     account, alt-p, alt-w and alt-a show the personal account, the work one or
-    both, ctrl-r rereads the transcripts, ctrl-s searches all that was said in
-    every session (esc comes back), alt-h lists the keys.
+    both, ctrl-r rereads the transcripts, alt-/ toggles between this list and
+    a search of all that was said in every session, alt-h lists the keys.
     """
     out = renderer(fmt, as_json, quiet)
     if not (fmt or as_json or quiet) and _at_terminal():

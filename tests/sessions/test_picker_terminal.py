@@ -148,9 +148,9 @@ def test_enter_goes_to_the_selected_session_and_leaves_the_picker_running(start)
     assert "the newer question" in picker.screen()
 
 
-def test_ctrl_s_searches_what_was_said_and_esc_goes_back_to_the_list(start) -> None:
+def test_alt_slash_searches_what_was_said_and_goes_back_to_the_list(start) -> None:
     picker = start()
-    picker.key("C-s")
+    picker.key("M-/")
     picker.until(lambda: "search>" in picker.screen(), "the search prompt")
     picker.type("older")
     picker.until(
@@ -159,7 +159,7 @@ def test_ctrl_s_searches_what_was_said_and_esc_goes_back_to_the_list(start) -> N
         ),
         "the search's one match",
     )
-    picker.key("Escape")
+    picker.key("M-/")
     picker.until(
         lambda: "search>" not in picker.screen() and "the newer question" in picker.screen(),
         "the list again",
@@ -168,7 +168,7 @@ def test_ctrl_s_searches_what_was_said_and_esc_goes_back_to_the_list(start) -> N
 
 def test_enter_on_a_search_match_goes_to_its_session(start) -> None:
     picker = start()
-    picker.key("C-s")
+    picker.key("M-/")
     picker.until(lambda: "search>" in picker.screen(), "the search prompt")
     picker.type("older")
     picker.until(lambda: "the newer question" not in picker.screen(), "the search's one match")

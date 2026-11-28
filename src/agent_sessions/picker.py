@@ -2,10 +2,10 @@
 
 It lists the sessions most recently active, read from the transcripts by the
 same code as the web page, one row per session, filtered by fzf as usual.
-ctrl-s switches to searching, through fzfui's live mode: fzf reruns the search
+alt-/ switches to searching, through fzfui's live mode: fzf reruns the search
 on every keystroke, and a row is a matching turn, so one session can appear
-several times. esc goes back to the list. `agent sessions latest` starts it
-listing and `agent sessions search` starts it searching.
+several times. alt-/ again goes back to the list. `agent sessions latest`
+starts it listing and `agent sessions search` starts it searching.
 
 Every row has the same fields, so the keys work on either: enter goes to the
 session, and alt-enter resumes at a matching turn, which forks. fzf calls back
@@ -63,7 +63,7 @@ def preview_args(at: str, text: str) -> list[str]:
 
 
 def app(here: str | None, words: bool = False, callback: list[str] | None = None) -> Live:
-    """The fzf app: the latest sessions, filtered by fzf; on ctrl-s, a search of all that was said.
+    """The fzf app: the latest sessions, filtered by fzf; on alt-/, a search of all that was said.
 
     `here` is the project run in, which alt-. limits the search to; `words`
     starts the search matching by word. `callback` is what fzf runs to call
@@ -73,6 +73,7 @@ def app(here: str | None, words: bool = False, callback: list[str] | None = None
     if callback:
         app.callback = callback
     app.filtering = True
+    app.switch_key = "alt-/"
     # The picker runs for days in its own window, and its fzf keeps the
     # bindings it started with while its callbacks run the code as it is now.
     app.restart_when_changed = [Path(__file__).parent, Path(fzfui.__file__).parent]
@@ -135,8 +136,7 @@ def _send_mode(app: Live) -> None:
     the input line the message: the list stops being filtered so the selection
     stays put, and Enter starts the session with the message as its first
     prompt. Writing a message is for the list, not the search, whose input line
-    is the search. Enter and esc ask fzf which mode it is in by its prompt; esc
-    while searching goes back to the list.
+    is the search. Enter and esc ask fzf which mode it is in by its prompt.
     """
     writing = f"[[ $FZF_PROMPT == {shlex.quote(SEND_PROMPT)} ]]"
     searching = f"[[ $FZF_PROMPT == {shlex.quote(app.search_prompt)} ]]"
@@ -163,12 +163,10 @@ def _send_mode(app: Live) -> None:
         f"transform:if {writing}; then echo {_deferred(sent)}; {go}",
         "Go to the session, or start it with the message written",
     )
-    switch = " ".join(shlex.quote(part) for part in app.callback) + " _switch"
     app.bind(
         "esc",
-        f"transform:if {writing}; then echo {shlex.quote(filtering)};"
-        f" elif {searching}; then {switch}; else echo abort; fi",
-        "Stop writing a message, go back from the search to the list, or exit",
+        f"transform:{writing} && echo {shlex.quote(filtering)} || echo abort",
+        "Stop writing a message, or exit",
     )
 
 

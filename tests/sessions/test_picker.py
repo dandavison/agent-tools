@@ -126,12 +126,13 @@ def bound(args: list[str]) -> dict[str, str]:
     return dict(args[i + 1].split(":", 1) for i, a in enumerate(args) if a == "--bind")
 
 
-def test_one_app_lists_the_latest_sessions_and_searches_on_ctrl_s() -> None:
+def test_one_app_lists_the_latest_sessions_and_alt_slash_toggles_searching() -> None:
     app = picker.app(here="wormhole")
     args = app.fzf_args()
     assert "--disabled" not in args
     assert bound(args)["start"].startswith("unbind(change)+")
-    assert bound(args)["ctrl-s"] == app.switch_action()
+    assert bound(args)["alt-/"] == app.switch_action()
+    assert "ctrl-s" not in bound(args) and "ctrl-/" not in bound(args)
 
 
 def test_search_starts_the_app_searching_and_latest_starts_it_listing(
@@ -156,11 +157,10 @@ def test_enter_goes_to_the_session_and_alt_enter_resumes_at_the_turn() -> None:
     assert keys["alt-enter"] == f"execute({SESSIONS} resume {{1}} || read -rsn1)"
 
 
-def test_esc_while_searching_goes_back_to_the_list() -> None:
-    app = picker.app(here=None)
-    esc = bound(app.fzf_args())["esc"]
-    assert f"$FZF_PROMPT == {shlex.quote(app.search_prompt)}" in esc
-    assert "_switch" in esc
+def test_esc_does_not_switch_between_the_list_and_the_search() -> None:
+    """alt-/ toggles; esc only stops writing a message, or exits."""
+    esc = bound(picker.app(here=None).fzf_args())["esc"]
+    assert "_switch" not in esc
 
 
 def test_the_preview_is_chosen_for_the_mode() -> None:
