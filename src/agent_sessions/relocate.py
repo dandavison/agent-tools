@@ -11,8 +11,10 @@ session would otherwise go on using paths that no longer exist. That also
 rewrites what was said, which is the price of being able to resume. Modification
 times are kept, since they order sessions in pickers.
 
-Antigravity's layout is not documented; what is rewritten there is everything
-under its config dir that mentions a path, except its logs.
+Antigravity's layout is not documented; what is rewritten there is every text
+file under its config dir that mentions a path, except its logs. It keeps
+conversations in SQLite databases, which are left unchanged and reported: a
+byte-level rewrite would corrupt them.
 
 The agents must not be running in the moved directories: they would go on
 writing under the old paths. Nothing here checks that.
@@ -39,7 +41,7 @@ class Refused(Exception):
 
 @dataclass(frozen=True, slots=True)
 class Change:
-    kind: str  # "rename" or "rewrite"
+    kind: str  # "rename", "rewrite", or "binary" for a file left mentioning an old path
     path: Path
     to: Path | None = None
 
@@ -63,20 +65,22 @@ def relocate(moves: list[tuple[str, str]], home: Path, dry_run: bool = False) ->
         if not (old.startswith("/") and new.startswith("/")):
             raise ValueError(f"paths must be absolute: {old} -> {new}")
     mover = _Mover(moves)
-    rewrites = [Change("rewrite", p) for p in _text_files(home) if mover.mentions(p)]
+    mentioning = [p for p in _files(home) if mover.mentions(p)]
+    rewrites = [Change("rewrite", p) for p in mentioning if _is_text(p)]
+    binary = [Change("binary", p) for p in mentioning if not _is_text(p)]
     renames = list(_renames(home, mover))
     for change in renames:
         assert change.to is not None
         if change.to.exists():
             raise Refused(f"{change.path} would move to {change.to}, which already exists")
     if dry_run:
-        return renames + rewrites
+        return renames + rewrites + binary
     for change in rewrites:
         mover.rewrite(change.path)
     for change in renames:
         assert change.to is not None
         change.path.rename(change.to)
-    return renames + rewrites
+    return renames + rewrites + binary
 
 
 class _Mover:
@@ -108,7 +112,7 @@ class _Mover:
         return (self._new[m.group(1)] + path.encode()[m.end() :]).decode()
 
 
-def _text_files(home: Path) -> Iterator[Path]:
+def _files(home: Path) -> Iterator[Path]:
     """Every file in which an agent records the paths its sessions were had in."""
     roots: list[Path] = [home / ".claude.json"]
     for config in _dirs(home, ".claude*"):
@@ -124,6 +128,19 @@ def _text_files(home: Path) -> Iterator[Path]:
             yield root
         elif root.is_dir():
             yield from (p for p in sorted(root.rglob("*")) if p.is_file() and not p.is_symlink())
+
+
+def _is_text(path: Path) -> bool:
+    """Whether a path can be rewritten in place: in a database or protobuf, a
+    string's length is recorded beside it, and a path of another length corrupts it."""
+    data = path.read_bytes()
+    if b"\x00" in data:
+        return False
+    try:
+        data.decode()
+    except UnicodeDecodeError:
+        return False
+    return True
 
 
 def _renames(home: Path, mover: _Mover) -> Iterator[Change]:

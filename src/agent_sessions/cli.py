@@ -833,7 +833,7 @@ def transfer(id: str) -> None:
 Examples
   $ agent sessions relocate ~/src/gitu ~/src/delta-tui
   $ wormhole project rename gitu delta-tui | agent sessions relocate -
-"""
+""",
 )
 @click.argument("paths", nargs=-1, required=True, metavar="OLD NEW [OLD NEW]... | -")
 @click.option("--dry-run", is_flag=True, help="Say what would change, and change nothing.")
@@ -843,7 +843,8 @@ def relocate_sessions(paths: tuple[str, ...], dry_run: bool) -> None:
     Rewrites each agent's record of OLD to NEW and renames the directories named
     after it, so an agent started in NEW offers the sessions had in OLD. With
     `-`, reads one OLD<tab>NEW per line from stdin. Agents must not be running in
-    OLD. Run `agent sessions sync` afterwards.
+    OLD. Run `agent sessions sync` afterwards. Binary files that mention OLD, such
+    as Antigravity's conversation databases, are listed and left unchanged.
     """
     if paths == ("-",):
         moves = relocate.parse_moves(sys.stdin.read())
@@ -855,10 +856,13 @@ def relocate_sessions(paths: tuple[str, ...], dry_run: bool) -> None:
         changes = relocate.relocate(moves, Path.home(), dry_run=dry_run)
     except relocate.Refused as e:
         raise click.UsageError(str(e)) from e
-    verb = {"rename": "would rename", "rewrite": "would rewrite"} if dry_run else {}
+    verbs = {"rename": "rename", "rewrite": "rewrite", "binary": "unchanged (binary)"}
     for change in changes:
         to = f" -> {change.to}" if change.to else ""
-        print(f"{verb.get(change.kind, change.kind)} {change.path}{to}")
+        verb = verbs[change.kind]
+        if dry_run and change.kind != "binary":
+            verb = f"would {verb}"
+        print(f"{verb} {change.path}{to}")
 
 
 def _absolute(path: str) -> str:
