@@ -49,63 +49,77 @@ def _profile_data(profile: Profile) -> dict[str, Any]:
     }
 
 
+Paint = Callable[[str, str], str]
+# Text, and the style it is painted in ("" for none). Text is padded before painting,
+# so that escape sequences do not upset the columns.
+Cell = tuple[str, str]
+
+
 def lines(cfg: Config, color: bool) -> list[str]:
-    """An identity's line holds its paths; its profiles follow in aligned columns, each
-    with its settings on the lines after it. A blank line separates identities."""
+    """Each identity, with its paths, then a row per profile: the harness, its accounts,
+    who it is logged in as, and its config dir. A blank line separates identities, and a
+    note at the end names the harnesses that cannot say who they are logged in as."""
     paint = _painter(color)
-    profiles = [p for identity in cfg.identities.values() for p in identity.profiles]
-    name_width = max((len(p.name) for p in profiles), default=0)
-    harness_width = max((len(p.harness) for p in profiles), default=0)
-    accounts_width = max((len(_accounts(p)) for p in profiles), default=0)
-    settings_indent = " " * (2 + name_width + 2)
+    rows = {
+        identity.name: [_row(profile) for profile in identity.profiles]
+        for identity in cfg.identities.values()
+    }
+    widths = [
+        max((len(row[i][0]) for rs in rows.values() for row in rs), default=0)
+        for i in range(3)
+    ]
     out: list[str] = []
     for identity in cfg.identities.values():
         if out:
             out.append("")
         paths = "  ".join(_home(p) for p in identity.paths)
         out.append(f"{paint(BOLD, identity.name)}  {paint(DIM, paths)}")
-        for profile in identity.profiles:
-            accounts = _accounts(profile).ljust(accounts_width)
-            out.append(
-                "  "
-                + "  ".join(
-                    [
-                        profile.name.ljust(name_width),
-                        paint(DIM, profile.harness.ljust(harness_width)),
-                        paint(DIM, accounts) if not profile.accounts else accounts,
-                        _login_text(profile, paint),
-                    ]
-                )
-            )
-            out += [
-                settings_indent + paint(DIM, f"{k}={_home(Path(v))}")
-                for k, v in profile.env.items()
+        for row in rows[identity.name]:
+            cells = [
+                paint(style, text.ljust(widths[i]) if i < 3 else text)
+                for i, (text, style) in enumerate(row)
             ]
+            out.append(("  " + "  ".join(cells)).rstrip())
+    unknown = list(
+        dict.fromkeys(
+            p.harness
+            for identity in cfg.identities.values()
+            for p in identity.profiles
+            if _login(p) is None
+        )
+    )
+    if unknown:
+        they = "it is" if len(unknown) == 1 else "they are"
+        names = (
+            unknown[0]
+            if len(unknown) == 1
+            else f"{', '.join(unknown[:-1])} and {unknown[-1]}"
+        )
+        out += ["", paint(DIM, f"? {names} cannot say who {they} logged in as.")]
     return out
 
 
-def _accounts(profile: Profile) -> str:
-    return (
-        ", ".join(f"{a.name} ({a.billing})" for a in profile.accounts) or "no accounts"
-    )
+def _row(profile: Profile) -> list[Cell]:
+    accounts = ", ".join(f"{a.name} ({a.billing})" for a in profile.accounts)
+    config_dirs = "  ".join(_home(Path(v)) for v in profile.env.values())
+    return [
+        (profile.harness, ""),
+        (accounts, ""),
+        _login_cell(profile),
+        (config_dirs, DIM),
+    ]
 
 
-Paint = Callable[[str, str], str]
-
-
-def _login_text(profile: Profile, paint: Paint) -> str:
+def _login_cell(profile: Profile) -> Cell:
     login = _login(profile)
     if login is None:
-        return paint(DIM, f"? login unknown: {profile.harness} cannot say")
+        return ("?", DIM)
     if login.org is None:
-        return paint(YELLOW, "○ not logged in")
-    who = f" as {login.email}" if login.email else ""
-    if accounts := _logged_in_to(profile, login):
-        names = " or ".join(a.name for a in accounts)
-        return paint(GREEN, "✓") + f" logged in to {names}{who}"
-    return paint(
-        RED, f"✗ logged in to org {login.org}{who}, which none of its accounts is in"
-    )
+        return ("○ not logged in", YELLOW)
+    if _logged_in_to(profile, login):
+        return (f"✓ {login.email or 'logged in'}", GREEN)
+    who = f"{login.email}, " if login.email else ""
+    return (f"✗ {who}org {login.org}, none of its accounts", RED)
 
 
 def _login(profile: Profile) -> Login | None:
