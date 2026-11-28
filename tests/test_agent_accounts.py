@@ -92,85 +92,90 @@ def accounts(home: Path, *args: str) -> list[str]:
     return result.stdout.splitlines()
 
 
-def identity(lines: list[str], name: str) -> str:
+HEADER = ["Harness", "Account", "Logged in as", "Config dir"]
+
+
+def title(lines: list[str], name: str) -> str:
     [found] = [x for x in lines if x.startswith(name + " ")]
     return found
 
 
-def row(lines: list[str], identity_name: str, harness: str) -> str:
-    """The row for a harness's profile, which is indented under its identity."""
-    after = lines[lines.index(identity(lines, identity_name)) + 1 :]
-    rows = after[: after.index("")] if "" in after else after
-    [found] = [x for x in rows if x.startswith(f"  {harness} ")]
+def table(lines: list[str], name: str) -> list[str]:
+    """The lines of an identity's table: from its title to the blank line after it."""
+    after = lines[lines.index(title(lines, name)) + 1 :]
+    return after[: after.index("")] if "" in after else after
+
+
+def cells(line: str) -> list[str]:
+    return [c.strip() for c in line.split("│")[1:-1]]
+
+
+def row(lines: list[str], name: str, harness: str) -> list[str]:
+    [found] = [
+        cells(x) for x in table(lines, name) if "│" in x and cells(x)[0] == harness
+    ]
     return found
 
 
-def test_each_identity_is_shown_with_its_paths_then_a_row_per_harness(
-    home: Path,
-) -> None:
+def test_each_identity_has_a_table_titled_with_its_name_and_paths(home: Path) -> None:
     lines = accounts(home)
-    work, personal = identity(lines, "work"), identity(lines, "personal")
-    assert "~/work" in work
+    assert "~/work" in title(lines, "work")
+    personal = title(lines, "personal")
     assert "~/personal" in personal and "~/also-personal" in personal
-    assert lines.index(work) < lines.index(row(lines, "work", "codex"))
-    assert lines.index(row(lines, "work", "codex")) < lines.index(personal)
-
-
-def test_identities_are_separated_by_a_blank_line(home: Path) -> None:
-    lines = accounts(home)
-    assert lines[lines.index(identity(lines, "personal")) - 1] == ""
+    for name in ["work", "personal"]:
+        rows = [cells(x) for x in table(lines, name) if "│" in x]
+        assert rows[0] == HEADER
+        assert [r[0] for r in rows[1:]] == (
+            ["claude", "codex"] if name == "work" else ["claude"]
+        )
 
 
 def test_a_row_shows_its_accounts_with_their_billing(home: Path) -> None:
     claude = row(accounts(home), "work", "claude")
-    assert "work-subscription (subscription)" in claude
-    assert "work-console (api)" in claude
+    assert claude[1] == "work-subscription (subscription), work-console (api)"
 
 
 def test_a_row_shows_its_profiles_config_dir_not_the_variable_that_sets_it(
     home: Path,
 ) -> None:
-    claude = row(accounts(home), "personal", "claude")
-    assert "~/.claude-personal" in claude
-    assert "CLAUDE_CONFIG_DIR" not in claude
+    assert row(accounts(home), "personal", "claude")[3] == "~/.claude-personal"
 
 
-def test_a_profile_without_accounts_leaves_the_column_empty(home: Path) -> None:
-    codex = row(accounts(home), "work", "codex")
-    assert "no accounts" not in codex
-    assert codex.split()[0] == "codex"
+def test_a_profile_without_accounts_leaves_the_cell_empty(home: Path) -> None:
+    assert row(accounts(home), "work", "codex")[1] == ""
 
 
 def test_logged_in_to_one_of_its_accounts_shows_who(home: Path) -> None:
     log_in(home / ".claude.json", WORK_ORG, "dan@work.example")
-    assert "✓ dan@work.example" in row(accounts(home), "work", "claude")
+    assert row(accounts(home), "work", "claude")[2] == "✓ dan@work.example"
 
 
 def test_logged_in_to_another_org_says_so(home: Path) -> None:
     log_in(home / ".claude.json", OTHER_ORG, "dan@elsewhere.example")
-    claude = row(accounts(home), "work", "claude")
-    assert "✗ dan@elsewhere.example" in claude
-    assert OTHER_ORG in claude
+    login = row(accounts(home), "work", "claude")[2]
+    assert login.startswith("✗ dan@elsewhere.example")
+    assert OTHER_ORG in login
 
 
 def test_not_logged_in_says_so(home: Path) -> None:
-    assert "○ not logged in" in row(accounts(home), "work", "claude")
+    assert row(accounts(home), "work", "claude")[2] == "○ not logged in"
 
 
 def test_harnesses_that_cannot_say_who_is_logged_in_are_named_once_in_a_note(
     home: Path,
 ) -> None:
     lines = accounts(home)
-    assert row(lines, "work", "codex").rstrip().endswith("?")
+    assert row(lines, "work", "codex")[2] == "?"
     assert lines[-1] == "? codex cannot say who it is logged in as."
 
 
-def test_columns_line_up(home: Path) -> None:
-    log_in(home / ".claude.json", WORK_ORG, "dan@work.example")
+def test_the_tables_columns_line_up(home: Path) -> None:
     lines = accounts(home)
-    work, personal = row(lines, "work", "claude"), row(lines, "personal", "claude")
-    assert work.index("work-subscription") == personal.index("personal-subscription")
-    assert work.index("✓") == personal.index("○")
+    work, personal = (
+        [x for x in table(lines, name) if "│" in x] for name in ["work", "personal"]
+    )
+    bars = {tuple(i for i, c in enumerate(x) if c == "│") for x in work + personal}
+    assert len(bars) == 1
 
 
 def test_without_a_terminal_there_is_no_color(home: Path) -> None:
