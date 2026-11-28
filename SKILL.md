@@ -230,6 +230,12 @@ Commands:
     Read from ~/.config/agent-models.toml, and from each harness's login store; only claude says who
     it is logged in as. With --json, a login is null where the harness cannot say.
 
+  agy-session-start
+    Antigravity SessionStart hook that injects the matched identity's instructions.
+
+    Reads the hook JSON payload from stdin, resolves the identity from the repo's main checkout (see
+    [identities] in ~/.config/agent-models.toml), and writes injectSteps JSON to stdout.
+
   context
     Print an agent's context, built from SOURCES or a RECIPE.toml, as Markdown.
 

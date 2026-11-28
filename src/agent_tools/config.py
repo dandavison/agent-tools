@@ -48,6 +48,7 @@ class Identity:
     name: str
     paths: tuple[Path, ...]
     profiles: tuple[Profile, ...]
+    instructions: tuple[Path, ...] = ()
 
     def profile(self, harness: str) -> Profile:
         for profile in self.profiles:
@@ -107,6 +108,19 @@ class Config:
                 f" (work), or add it to [identities] in {PATH.name}"
             )
         return self._named(name)
+
+    def identity_for(self, cwd: Path | None = None) -> Identity | None:
+        """The identity whose paths contain the repo's main checkout, or None."""
+        checkout = main_checkout(cwd)
+        return next(
+            (
+                identity
+                for identity in self.identities.values()
+                for path in identity.paths
+                if is_within(checkout, path)
+            ),
+            None,
+        )
 
     def _named(self, name: str) -> Identity:
         if name not in self.identities:
@@ -170,6 +184,7 @@ def _identity(
         name,
         tuple(Path(p).expanduser().resolve() for p in settings.get("paths", [])),
         chosen,
+        tuple(Path(p).expanduser() for p in settings.get("instructions", [])),
     )
 
 
@@ -190,17 +205,19 @@ def _model(settings: dict[str, Any]) -> Model:
     return model
 
 
-def main_checkout() -> Path:
+def main_checkout(cwd: Path | None = None) -> Path:
     """The parent of the repo's git common dir, so that a worktree counts as its repo;
-    for a submodule, its own checkout. The current directory outside a repo."""
+    for a submodule, its own checkout. The directory itself outside a repo."""
+    target = cwd or Path.cwd()
     result = subprocess.run(
         ["git", "rev-parse", "--path-format=absolute", "--git-common-dir"],
+        cwd=target,
         capture_output=True,
         check=False,
         text=True,
     )
     if result.returncode != 0:
-        return Path.cwd().resolve()
+        return target.resolve()
     common_dir = Path(result.stdout.strip()).resolve()
     # A submodule's git dir is under the superproject's .git/modules; its config holds the
     # path to the submodule's checkout.

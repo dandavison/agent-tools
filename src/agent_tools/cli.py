@@ -14,7 +14,7 @@ import click
 from rich.console import Console
 
 import agent_sessions.cli
-from agent_tools import accounts, config, pick, run, tokens
+from agent_tools import accounts, config, hooks, pick, run, tokens
 from agent_tools.ctx import OverBudget, SourceError, build, build_recipe
 from agent_tools.describe import describe_issues
 from agent_tools.overview import write_overview
@@ -274,6 +274,24 @@ def accounts_command(as_json: bool) -> None:
     accounts.render(
         cfg, Console(highlight=False, width=None if sys.stdout.isatty() else 1000)
     )
+
+
+@cli.command("agy-session-start")
+def agy_session_start_command() -> None:
+    """Antigravity SessionStart hook that injects the matched identity's instructions.
+
+    Reads the hook JSON payload from stdin, resolves the identity from the repo's main
+    checkout (see [identities] in ~/.config/agent-models.toml), and writes injectSteps
+    JSON to stdout.
+    """
+    try:
+        payload = json.loads(sys.stdin.read())
+        if not isinstance(payload, dict):
+            raise config.ConfigError("SessionStart payload must be a JSON object")
+        response = hooks.agy_session_start(payload, config.load())
+    except (config.ConfigError, json.JSONDecodeError) as e:
+        raise click.ClickException(str(e)) from e
+    click.echo(json.dumps(response))
 
 
 @cli.command("count-tokens")

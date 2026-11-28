@@ -11,10 +11,12 @@
 # cost). Long-context price tiers are ignored.
 
 # Identities. agent pick chooses the one whose paths contain the repo's main checkout;
-# elsewhere -p (personal) or -w (work) is required. An identity uses one profile per harness.
+# elsewhere -p (personal) or -w (work) is required. An identity uses one profile per harness,
+# and optional instructions files injected by hooks (e.g. agent agy-session-start).
 [identities.work]
 paths = ["~/src/temporalio", "~/src/temporalio-etc"]
 profiles = ["claude", "codex", "agy", "pi"]
+instructions = ["~/src/devenv/temporal/dotfiles/AGENTS.md"]
 
 [identities.personal]
 paths = ["~/src/gitu", "~/src/delta"]
