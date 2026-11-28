@@ -189,3 +189,15 @@ def test_a_session_moves_by_the_directory_it_is_filed_under(home: Path) -> None:
     relocate.relocate(MOVES, home)
     moved = projects / claude.encode(NEW_TASK) / f"{NATIVE}.jsonl"
     assert records(moved)[0]["cwd"] == NEW
+
+
+def test_a_binary_file_is_left_alone_and_reported(home: Path) -> None:
+    """Rewriting a path to one of another length corrupts a database or protobuf."""
+    root = home / ".gemini" / "antigravity-cli" / "conversations"
+    root.mkdir(parents=True)
+    db = root / "c.db"
+    data = b"SQLite format 3\x00" + f"\x05{OLD}/x".encode()
+    db.write_bytes(data)
+    changes = relocate.relocate(MOVES, home)
+    assert db.read_bytes() == data
+    assert relocate.Change("binary", db) in changes
