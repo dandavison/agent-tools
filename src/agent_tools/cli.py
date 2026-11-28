@@ -2,6 +2,7 @@
 
 import dataclasses
 import inspect
+import json
 import os
 import subprocess
 import sys
@@ -256,13 +257,20 @@ def context_command(
 
 
 @cli.command("accounts")
-def accounts_command() -> None:
+@click.option("--json", "as_json", is_flag=True, help="Print JSON.")
+def accounts_command(as_json: bool) -> None:
     """Show each identity's profiles, their accounts, and who each is logged in as.
 
     Read from ~/.config/agent-models.toml, and from each harness's login store;
-    only claude says who it is logged in as.
+    only claude says who it is logged in as. With --json, a login is null where
+    the harness cannot say.
     """
-    for line in accounts.lines(config.load()):
+    cfg = config.load()
+    if as_json:
+        click.echo(json.dumps(accounts.data(cfg), indent=2))
+        return
+    color = sys.stdout.isatty() and "NO_COLOR" not in os.environ
+    for line in accounts.lines(cfg, color):
         click.echo(line)
 
 

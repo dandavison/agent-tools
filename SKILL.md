@@ -228,7 +228,7 @@ Commands:
     Show each identity's profiles, their accounts, and who each is logged in as.
 
     Read from ~/.config/agent-models.toml, and from each harness's login store; only claude says who
-    it is logged in as.
+    it is logged in as. With --json, a login is null where the harness cannot say.
 
   context
     Print an agent's context, built from SOURCES or a RECIPE.toml, as Markdown.
