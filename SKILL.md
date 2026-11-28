@@ -447,6 +447,17 @@ List sessions, most recent first. No text matching; use `search` for that.
 - `-n, --limit` — How many at most.
 - `--sort` — Order by recency, peak context, or number of turns.
 
+### `agent sessions relocate OLD NEW [OLD NEW]... | -`
+
+Move the sessions had in a directory that has moved, for every agent.
+
+- `--dry-run` — Say what would change, and change nothing.
+
+```
+$ agent sessions relocate ~/src/gitu ~/src/delta-tui
+$ wormhole project rename gitu delta-tui | agent sessions relocate -
+```
+
 ### `agent sessions rename ID TITLE`
 
 Give a session a title of my own, in place of the one it was given.

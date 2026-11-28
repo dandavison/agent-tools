@@ -35,6 +35,7 @@ from agent_sessions import (
     picker,
     query,
     reload,
+    relocate,
     render,
     skill,
     topology,
@@ -824,6 +825,44 @@ def transfer(id: str) -> None:
         print(operations.transfer(conn, id))
     except operations.Refused as e:
         raise click.UsageError(str(e)) from e
+
+
+@main.command(
+    name="relocate",
+    epilog="""\b
+Examples
+  $ agent sessions relocate ~/src/gitu ~/src/delta-tui
+  $ wormhole project rename gitu delta-tui | agent sessions relocate -
+"""
+)
+@click.argument("paths", nargs=-1, required=True, metavar="OLD NEW [OLD NEW]... | -")
+@click.option("--dry-run", is_flag=True, help="Say what would change, and change nothing.")
+def relocate_sessions(paths: tuple[str, ...], dry_run: bool) -> None:
+    """Move the sessions had in a directory that has moved, for every agent.
+
+    Rewrites each agent's record of OLD to NEW and renames the directories named
+    after it, so an agent started in NEW offers the sessions had in OLD. With
+    `-`, reads one OLD<tab>NEW per line from stdin. Agents must not be running in
+    OLD. Run `agent sessions sync` afterwards.
+    """
+    if paths == ("-",):
+        moves = relocate.parse_moves(sys.stdin.read())
+    elif len(paths) % 2 == 0:
+        moves = [(_absolute(o), _absolute(n)) for o, n in zip(paths[::2], paths[1::2], strict=True)]
+    else:
+        raise click.UsageError("Give paths in OLD NEW pairs, or - to read them from stdin.")
+    try:
+        changes = relocate.relocate(moves, Path.home(), dry_run=dry_run)
+    except relocate.Refused as e:
+        raise click.UsageError(str(e)) from e
+    verb = {"rename": "would rename", "rewrite": "would rewrite"} if dry_run else {}
+    for change in changes:
+        to = f" -> {change.to}" if change.to else ""
+        print(f"{verb.get(change.kind, change.kind)} {change.path}{to}")
+
+
+def _absolute(path: str) -> str:
+    return str(Path(path).expanduser().absolute())
 
 
 @main.command()
