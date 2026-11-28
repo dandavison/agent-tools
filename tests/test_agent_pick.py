@@ -503,7 +503,8 @@ def test_both_identity_flags_fail(config: Path) -> None:
             "terra",
             ["codex", "--model", "gpt-6-terra", "-c", "model_reasoning_effort=low"],
         ),
-        ("neon", ["agy", "--model", "gemini-4-neon", "--effort", "low"]),
+        # agy rejects --effort for some models, and takes the effort as part of the id.
+        ("neon", ["agy", "--model", "gemini-4-neon-low"]),
     ],
 )
 def test_effort_goes_into_command(config: Path, name: str, command: list[str]) -> None:

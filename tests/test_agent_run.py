@@ -367,7 +367,8 @@ def test_agy_prompt_is_the_value_of_print(home: Path) -> None:
     result = run(home, "-m", "neon", stdin="hello")
     assert result.returncode == 0, result.stderr
     argv = (home / "bin" / "agy.argv").read_text().splitlines()
-    assert argv[:3] == ["--model", "gemini-4-neon", "--effort"]
+    assert argv[:2] == ["--model", "gemini-4-neon-low"]
+    assert "--effort" not in argv
     assert argv[-2:] == ["--print", "hello"]
     assert argv[argv.index("--output-format") + 1] == "stream-json"
 
@@ -468,7 +469,7 @@ def test_prompt_script_declares_its_identity(script: str) -> None:
     [
         ("sonnet", "claude", ["--effort", "low"]),
         ("terra", "codex", ["-c", "model_reasoning_effort=low"]),
-        ("neon", "agy", ["--effort", "low"]),
+        ("neon", "agy", ["--model", "gemini-4-neon-low"]),
     ],
 )
 def test_effort_goes_to_cli(home: Path, name: str, cli: str, args: list[str]) -> None:
