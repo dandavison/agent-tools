@@ -92,80 +92,89 @@ def accounts(home: Path, *args: str) -> list[str]:
     return result.stdout.splitlines()
 
 
-def line(lines: list[str], start: str) -> str:
-    """The line for an identity, or for a profile, which is indented under its identity."""
-    [found] = [
-        x for x in lines if x.strip().startswith(start + " ") or x.strip() == start
-    ]
+def identity(lines: list[str], name: str) -> str:
+    [found] = [x for x in lines if x.startswith(name + " ")]
     return found
 
 
-def test_each_identity_is_shown_with_its_paths_then_its_profiles(home: Path) -> None:
+def row(lines: list[str], identity_name: str, harness: str) -> str:
+    """The row for a harness's profile, which is indented under its identity."""
+    after = lines[lines.index(identity(lines, identity_name)) + 1 :]
+    rows = after[: after.index("")] if "" in after else after
+    [found] = [x for x in rows if x.startswith(f"  {harness} ")]
+    return found
+
+
+def test_each_identity_is_shown_with_its_paths_then_a_row_per_harness(
+    home: Path,
+) -> None:
     lines = accounts(home)
-    work, personal = line(lines, "work"), line(lines, "personal")
+    work, personal = identity(lines, "work"), identity(lines, "personal")
     assert "~/work" in work
     assert "~/personal" in personal and "~/also-personal" in personal
-    assert lines.index(work) < lines.index(line(lines, "codex")) < lines.index(personal)
+    assert lines.index(work) < lines.index(row(lines, "work", "codex"))
+    assert lines.index(row(lines, "work", "codex")) < lines.index(personal)
 
 
 def test_identities_are_separated_by_a_blank_line(home: Path) -> None:
     lines = accounts(home)
-    assert lines[lines.index(line(lines, "personal")) - 1] == ""
+    assert lines[lines.index(identity(lines, "personal")) - 1] == ""
 
 
-def test_profile_columns_line_up(home: Path) -> None:
+def test_a_row_shows_its_accounts_with_their_billing(home: Path) -> None:
+    claude = row(accounts(home), "work", "claude")
+    assert "work-subscription (subscription)" in claude
+    assert "work-console (api)" in claude
+
+
+def test_a_row_shows_its_profiles_config_dir_not_the_variable_that_sets_it(
+    home: Path,
+) -> None:
+    claude = row(accounts(home), "personal", "claude")
+    assert "~/.claude-personal" in claude
+    assert "CLAUDE_CONFIG_DIR" not in claude
+
+
+def test_a_profile_without_accounts_leaves_the_column_empty(home: Path) -> None:
+    codex = row(accounts(home), "work", "codex")
+    assert "no accounts" not in codex
+    assert codex.split()[0] == "codex"
+
+
+def test_logged_in_to_one_of_its_accounts_shows_who(home: Path) -> None:
+    log_in(home / ".claude.json", WORK_ORG, "dan@work.example")
+    assert "✓ dan@work.example" in row(accounts(home), "work", "claude")
+
+
+def test_logged_in_to_another_org_says_so(home: Path) -> None:
+    log_in(home / ".claude.json", OTHER_ORG, "dan@elsewhere.example")
+    claude = row(accounts(home), "work", "claude")
+    assert "✗ dan@elsewhere.example" in claude
+    assert OTHER_ORG in claude
+
+
+def test_not_logged_in_says_so(home: Path) -> None:
+    assert "○ not logged in" in row(accounts(home), "work", "claude")
+
+
+def test_harnesses_that_cannot_say_who_is_logged_in_are_named_once_in_a_note(
+    home: Path,
+) -> None:
     lines = accounts(home)
-    rows = [
-        (line(lines, "claude"), "work-subscription"),
-        (line(lines, "codex"), "no accounts"),
-        (line(lines, "claude-personal"), "personal-subscription"),
-    ]
-    assert len({row.index(accounts) for row, accounts in rows}) == 1
+    assert row(lines, "work", "codex").rstrip().endswith("?")
+    assert lines[-1] == "? codex cannot say who it is logged in as."
+
+
+def test_columns_line_up(home: Path) -> None:
+    log_in(home / ".claude.json", WORK_ORG, "dan@work.example")
+    lines = accounts(home)
+    work, personal = row(lines, "work", "claude"), row(lines, "personal", "claude")
+    assert work.index("work-subscription") == personal.index("personal-subscription")
+    assert work.index("✓") == personal.index("○")
 
 
 def test_without_a_terminal_there_is_no_color(home: Path) -> None:
     assert not any("\x1b[" in x for x in accounts(home))
-
-
-def test_a_profile_shows_its_harness_its_settings_and_its_accounts_with_their_billing(
-    home: Path,
-) -> None:
-    lines = accounts(home)
-    claude = line(lines, "claude")
-    assert (
-        "work-subscription (subscription)" in claude and "work-console (api)" in claude
-    )
-    personal = line(lines, "claude-personal")
-    assert "personal-subscription (subscription)" in personal
-    # A profile's settings go on the lines after it, indented further.
-    setting = lines[lines.index(personal) + 1]
-    assert setting.strip() == "CLAUDE_CONFIG_DIR=~/.claude-personal"
-    assert len(setting) - len(setting.lstrip()) > len(personal) - len(personal.lstrip())
-
-
-def test_a_claude_profile_logged_in_to_one_of_its_accounts_says_which(
-    home: Path,
-) -> None:
-    log_in(home / ".claude.json", WORK_ORG, "dan@work.example")
-    login = line(accounts(home), "claude")
-    assert "logged in to work-subscription as dan@work.example" in login
-
-
-def test_a_claude_profile_logged_in_to_another_org_says_so(home: Path) -> None:
-    log_in(home / ".claude.json", OTHER_ORG, "dan@elsewhere.example")
-    login = line(accounts(home), "claude")
-    assert f"logged in to org {OTHER_ORG} as dan@elsewhere.example" in login
-    assert "none of its accounts" in login
-
-
-def test_a_claude_profile_without_a_login_says_so(home: Path) -> None:
-    assert "not logged in" in line(accounts(home), "claude")
-
-
-def test_a_profile_whose_harness_cannot_say_who_it_is_logged_in_as_says_that(
-    home: Path,
-) -> None:
-    assert "login unknown" in line(accounts(home), "codex")
 
 
 def test_json_holds_each_identity_its_profiles_their_accounts_and_logins(
