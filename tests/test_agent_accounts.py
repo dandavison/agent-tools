@@ -77,9 +77,9 @@ def log_in(store: Path, org: str, email: str) -> None:
     )
 
 
-def accounts(home: Path) -> list[str]:
+def accounts(home: Path, *args: str) -> list[str]:
     result = subprocess.run(
-        [str(AGENT), "accounts"],
+        [str(AGENT), "accounts", *args],
         capture_output=True,
         check=True,
         text=True,
@@ -103,11 +103,28 @@ def line(lines: list[str], start: str) -> str:
 def test_each_identity_is_shown_with_its_paths_then_its_profiles(home: Path) -> None:
     lines = accounts(home)
     work, personal = line(lines, "work"), line(lines, "personal")
-    assert str(home / "work") in work
-    assert (
-        str(home / "personal") in personal and str(home / "also-personal") in personal
-    )
+    assert "~/work" in work
+    assert "~/personal" in personal and "~/also-personal" in personal
     assert lines.index(work) < lines.index(line(lines, "codex")) < lines.index(personal)
+
+
+def test_identities_are_separated_by_a_blank_line(home: Path) -> None:
+    lines = accounts(home)
+    assert lines[lines.index(line(lines, "personal")) - 1] == ""
+
+
+def test_profile_columns_line_up(home: Path) -> None:
+    lines = accounts(home)
+    rows = [
+        (line(lines, "claude"), "work-subscription"),
+        (line(lines, "codex"), "no accounts"),
+        (line(lines, "claude-personal"), "personal-subscription"),
+    ]
+    assert len({row.index(accounts) for row, accounts in rows}) == 1
+
+
+def test_without_a_terminal_there_is_no_color(home: Path) -> None:
+    assert not any("\x1b[" in x for x in accounts(home))
 
 
 def test_a_profile_shows_its_harness_its_settings_and_its_accounts_with_their_billing(
@@ -119,8 +136,11 @@ def test_a_profile_shows_its_harness_its_settings_and_its_accounts_with_their_bi
         "work-subscription (subscription)" in claude and "work-console (api)" in claude
     )
     personal = line(lines, "claude-personal")
-    assert f"CLAUDE_CONFIG_DIR={home / '.claude-personal'}" in personal
     assert "personal-subscription (subscription)" in personal
+    # A profile's settings go on the lines after it, indented further.
+    setting = lines[lines.index(personal) + 1]
+    assert setting.strip() == "CLAUDE_CONFIG_DIR=~/.claude-personal"
+    assert len(setting) - len(setting.lstrip()) > len(personal) - len(personal.lstrip())
 
 
 def test_a_claude_profile_logged_in_to_one_of_its_accounts_says_which(
@@ -146,3 +166,53 @@ def test_a_profile_whose_harness_cannot_say_who_it_is_logged_in_as_says_that(
     home: Path,
 ) -> None:
     assert "login unknown" in line(accounts(home), "codex")
+
+
+def test_json_holds_each_identity_its_profiles_their_accounts_and_logins(
+    home: Path,
+) -> None:
+    log_in(home / ".claude.json", WORK_ORG, "dan@work.example")
+    data = json.loads("\n".join(accounts(home, "--json")))
+    work, personal = data["identities"]
+    assert work["name"] == "work"
+    assert work["paths"] == [str(home / "work")]
+    claude, _ = work["profiles"]
+    assert claude == {
+        "name": "claude",
+        "harness": "claude",
+        "env": {},
+        "accounts": [
+            {
+                "name": "work-subscription",
+                "provider": "anthropic",
+                "billing": "subscription",
+                "org": WORK_ORG,
+            },
+            {
+                "name": "work-console",
+                "provider": "anthropic",
+                "billing": "api",
+                "org": None,
+            },
+        ],
+        "login": {
+            "store": str(home / ".claude.json"),
+            "org": WORK_ORG,
+            "email": "dan@work.example",
+            "accounts": ["work-subscription"],
+        },
+    }
+    assert personal["profiles"][0]["env"] == {
+        "CLAUDE_CONFIG_DIR": str(home / ".claude-personal")
+    }
+
+
+def test_json_login_is_null_when_the_harness_cannot_say(home: Path) -> None:
+    data = json.loads("\n".join(accounts(home, "--json")))
+    assert data["identities"][0]["profiles"][1]["login"] is None
+
+
+def test_json_login_without_a_login_has_no_org(home: Path) -> None:
+    data = json.loads("\n".join(accounts(home, "--json")))
+    login = data["identities"][0]["profiles"][0]["login"]
+    assert (login["org"], login["email"], login["accounts"]) == (None, None, [])
