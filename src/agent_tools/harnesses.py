@@ -161,7 +161,9 @@ class Agy:
     name = "agy"
 
     def command(self, model: str, effort: str | None) -> list[str]:
-        return ["agy", "--model", model, *(["--effort", effort] if effort else [])]
+        # agy lists each model once per effort, as ID-EFFORT, and rejects --effort for
+        # some models (Neon), so the effort goes in the id.
+        return ["agy", "--model", f"{model}-{effort}" if effort else model]
 
     def run(
         self,

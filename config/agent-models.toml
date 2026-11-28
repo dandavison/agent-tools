@@ -90,6 +90,13 @@ efforts = ["low", "medium", "high", "xhigh", "max"]
 effort = "medium"  # codex's default for the model
 
 [[models]]
+name = "neon"
+harness = "agy"
+model = "gemini-4-neon"
+efforts = ["low", "medium", "high", "xhigh"]
+effort = "medium"  # agy's own default for the model is not known
+
+[[models]]
 name = "qwen-local"
 harness = "pi"
 model = "mlx/mlx-community/Qwen3.6-35B-A3B-4bit"
