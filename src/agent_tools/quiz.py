@@ -108,9 +108,9 @@ def describe(id: str) -> dict:
 
 
 def start(pick: dict, cwd: str) -> tuple[list[str], str, dict[str, str]]:
-    if pick["cli"] != "claude":
+    if pick["harness"] != "claude":
         raise SourceError(f"{pick['name']}: quiz supports claude models only")
-    return pick["args"], cwd, {**os.environ, **pick["env"]}
+    return pick["command"][1:], cwd, {**os.environ, **pick["env"]}
 
 
 def forked(session: dict, pick: dict) -> Session:

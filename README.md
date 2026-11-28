@@ -1,6 +1,6 @@
 # agent-tools
 
-Run prompts on a model you choose (claude, codex, or a local model via pi) from the shell, from
+Run prompts on a model you choose (claude, codex, agy, or a local model via pi) from the shell, from
 executable prompt scripts, and from the zsh prompt. Specific to my setup.
 
 ## Cheat sheet
@@ -57,7 +57,7 @@ Start an interactive session:
 
 ```
 agent                                                # pick a model with fzf
-agent --personal -m opus                             # personal account, no menu
+agent --personal -m opus                             # personal identity, no menu
 agent start -m opus --resume abc                     # pass arguments to the agent CLI
 ```
 
@@ -66,7 +66,7 @@ Run a prompt directly:
 ```
 agent run                                            # pick a model with fzf, type a prompt
 { echo "Why does this fail?"; go test ./... 2>&1; } | agent run -m haiku
-agent run --personal -m opus < prompt.md             # use the personal account
+agent run --personal -m opus < prompt.md             # use the personal identity
 ```
 
 Start an interactive agent with GitHub issues pasted into its input:
@@ -195,7 +195,7 @@ executable. `agent sessions` finds, indexes and resumes past sessions;
 | `agent [start]` | Start an interactive session. Model: `$AGENT_MODEL`, else `-m`, else fzf. |
 | `agent run` | Run a prompt or prompt script. Model: `$AGENT_MODEL`, else `-m`, else fzf. |
 | `agent pick` | Choose a model from `config/agent-models.toml`. |
-| `agent prices-refresh` | Cache OpenRouter's model list, used for codex costs. |
+| `agent prices-refresh` | Cache OpenRouter's model list, used for codex and agy costs. |
 | `agent context` | Build an agent's context from sources or a recipe within a token budget. No compression yet. |
 | `agent count-tokens` | Estimate Claude's tokens in files or stdin, as characters / 2.6. |
 | `agent new` | Prepare a session from a description or recipe, and start it on Enter. |
@@ -222,6 +222,6 @@ make test
 Then source `shell/agent.zsh` from your zshrc. To teach an agent these tools, link this repo
 as a skill, e.g. `ln -s ~/src/agent-tools ~/.claude/skills/agent-tools`.
 
-Requires `uv`, `fzf`, `jq`, `rlwrap`, `tmux`, `atuin`, and whichever of `claude`, `codex`, `pi` you
-configure. `agent from-issues` also needs `gh-issue-fetch` from
+Requires `uv`, `fzf`, `jq`, `rlwrap`, `tmux`, `atuin`, and whichever of `claude`, `codex`, `agy`, `pi`
+you configure. `agent from-issues` also needs `gh-issue-fetch` from
 [dandavison/tools](https://github.com/dandavison/tools).

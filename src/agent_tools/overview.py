@@ -102,7 +102,7 @@ def wormhole_url(path: Path) -> str:
 
 def summarise(source: Source, model: str) -> str:
     result = subprocess.run(
-        ["agent-run", "-m", model, "--no-tools"],
+        ["agent", "run", "-m", model, "--no-tools"],
         input=PROMPT + source.text[:MAX_SUMMARISED_CHARS],
         capture_output=True,
         check=False,
@@ -110,7 +110,7 @@ def summarise(source: Source, model: str) -> str:
     )
     if result.returncode != 0:
         raise SourceError(
-            f"{source.uri}: summary failed: agent-run exited {result.returncode}:"
+            f"{source.uri}: summary failed: agent run exited {result.returncode}:"
             f" {result.stderr.strip()}"
         )
     return result.stdout.strip()

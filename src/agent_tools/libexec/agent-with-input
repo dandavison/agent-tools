@@ -2,7 +2,7 @@
 #
 # agent with-input [-p|--personal|-w|--work] [-m MODEL] [-e EFFORT] [--name NAME] [-- <agent> [<arg>...]]
 #
-# Start an interactive agent session (model chosen via agent-pick, unless an
+# Start an interactive agent session (model chosen via agent pick, unless an
 # explicit agent command follows "--") with the input buffer
 # pre-seeded with stdin, delivered as a bracketed paste so the agent UI
 # collapses it to a placeholder. A "--" separator line is appended and the
@@ -55,10 +55,10 @@ fi
 
 # Pick before the helper below starts, so that it cannot paste into fzf.
 if [[ ${#agent[@]} -eq 0 ]]; then
-    pick="$(agent-pick ${pick_args[@]+"${pick_args[@]}"})"
+    pick="$(agent pick ${pick_args[@]+"${pick_args[@]}"})"
     while IFS= read -r kv; do export "$kv"; done < <(jq -r '.env | to_entries[] | "\(.key)=\(.value)"' <<<"$pick")
-    agent=("$(jq -r .cli <<<"$pick")")
-    while IFS= read -r arg; do agent+=("$arg"); done < <(jq -r '.args[]' <<<"$pick")
+    agent=()
+    while IFS= read -r arg; do agent+=("$arg"); done < <(jq -r '.command[]' <<<"$pick")
 fi
 
 if [[ -n "$name" ]]; then

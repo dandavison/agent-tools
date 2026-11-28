@@ -1,17 +1,18 @@
 """The agent command line."""
 
+import dataclasses
 import inspect
-import json
 import os
 import subprocess
 import sys
+from collections.abc import Callable
 from pathlib import Path
 from typing import TextIO
 
 import click
 
 import agent_sessions.cli
-from agent_tools import tokens
+from agent_tools import config, pick, run, tokens
 from agent_tools.ctx import OverBudget, SourceError, build, build_recipe
 from agent_tools.describe import describe_issues
 from agent_tools.overview import write_overview
@@ -37,17 +38,7 @@ SCRIPTS = {
     \b
     agent from-issues [-R OWNER/REPO] [-p|--personal|-w|--work] [-m MODEL] ISSUE... [-- AGENT [ARG...]]
     ISSUE is a number or URL. Reads ~/.config/agent-from-issues.toml.""",
-    "run": """Run a prompt non-interactively; the answer goes to stdout.
-
-    \b
-    agent run [-p|-w] [--default-account ACCOUNT] [-m MODEL] [--no-tools]                prompt from stdin
-    agent run [-p|-w] [--default-account ACCOUNT] [-m MODEL] [--no-tools] FILE [ARG...]  prompt script
-    agent run --print-prompt FILE [ARG...]                           print its prompt instead""",
-    "pick": """Choose a model ($AGENT_MODEL, else NAME, else fzf) and print it as JSON.
-
-    \b
-    agent pick [-p|-w] [--anywhere] [--default-account ACCOUNT] [--list] [NAME]""",
-    "prices-refresh": "Cache OpenRouter's model list, used for codex costs.",
+    "prices-refresh": "Cache OpenRouter's model list, used for codex and agy costs.",
     "prepare-session": """Prepare a context recipe for a new session described in plain language.
 
     \b
@@ -81,8 +72,29 @@ SCRIPTS = {
 }
 
 
+# Subcommands implemented in this package, which take their arguments untouched.
+MODULES = {
+    "run": (
+        """Run a prompt non-interactively; the answer goes to stdout.
+
+    \b
+    agent run [-p|-w] [--default-identity IDENTITY] [-m MODEL] [--no-tools]                prompt from stdin
+    agent run [-p|-w] [--default-identity IDENTITY] [-m MODEL] [--no-tools] FILE [ARG...]  prompt script
+    agent run --print-prompt FILE [ARG...]                             print its prompt instead""",
+        run.main,
+    ),
+    "pick": (
+        """Choose a model ($AGENT_MODEL, else NAME, else fzf) and print it as JSON.
+
+    \b
+    agent pick [-p|-w] [--anywhere] [--default-identity IDENTITY] [--list] [NAME]""",
+        pick.main,
+    ),
+}
+
+
 class Script(click.Command):
-    """Runs libexec/agent-NAME with its arguments untouched, except a lone --help."""
+    """Takes its arguments untouched, except a lone --help."""
 
     def parse_args(self, ctx: click.Context, args: list[str]) -> list[str]:
         if args == ["--help"]:
@@ -133,8 +145,8 @@ class Agent(click.Group):
     "effort",
     help="Effort, from the model's efforts in ~/.config/agent-models.toml.",
 )
-@click.option("-p", "--personal", is_flag=True, help="Use the personal account.")
-@click.option("-w", "--work", is_flag=True, help="Use the work account.")
+@click.option("-p", "--personal", is_flag=True, help="Use the personal identity.")
+@click.option("-w", "--work", is_flag=True, help="Use the work identity.")
 @click.pass_context
 def cli(
     ctx: click.Context,
@@ -148,11 +160,11 @@ def cli(
     With no subcommand, start an interactive session, passing other options to the
     model's CLI (e.g. `agent -r`). The model is $AGENT_MODEL if set, else -m MODEL, else
     chosen with fzf; then the effort is $AGENT_EFFORT if set, else -e EFFORT, else chosen
-    with fzf, for a model with efforts. The account is chosen by the repo's directory (see [accounts] in
-    agent-models.toml); -p/-w must agree with it, and are required where it has no account.
+    with fzf, for a model with efforts. The identity is chosen by the repo's directory (see [identities] in
+    agent-models.toml); -p/-w must agree with it, and are required where it has no identity.
     """
     if ctx.invoked_subcommand is None:
-        start_session(model, effort, account_flag(personal, work), [])
+        start_session(model, effort, identity_flag(personal, work), [])
     elif (
         model or effort or personal or work
     ) and ctx.invoked_subcommand not in TAKES_MODEL_OPTIONS:
@@ -175,8 +187,8 @@ def cli(
     "effort",
     help="Effort, from the model's efforts in ~/.config/agent-models.toml.",
 )
-@click.option("-p", "--personal", is_flag=True, help="Use the personal account.")
-@click.option("-w", "--work", is_flag=True, help="Use the work account.")
+@click.option("-p", "--personal", is_flag=True, help="Use the personal identity.")
+@click.option("-w", "--work", is_flag=True, help="Use the work identity.")
 @click.pass_context
 def start(
     ctx: click.Context,
@@ -191,7 +203,7 @@ def start(
     agent start -m opus --resume abc
     """
     agent = ctx.find_root().params
-    flag = account_flag(personal or agent["personal"], work or agent["work"])
+    flag = identity_flag(personal or agent["personal"], work or agent["work"])
     start_session(model or agent["model"], effort or agent["effort"], flag, ctx.args)
 
 
@@ -313,7 +325,7 @@ def overview_command(recipe: Path, model: str) -> None:
     "effort",
     help="Effort, from the model's efforts in ~/.config/agent-models.toml.",
 )
-@click.option("-p", "--personal", is_flag=True, help="Use the personal account.")
+@click.option("-p", "--personal", is_flag=True, help="Use the personal identity.")
 def quiz_command(
     recipe: Path, model: str | None, effort: str | None, personal: bool
 ) -> None:
@@ -331,10 +343,10 @@ def quiz_command(
         chosen = {"effort": effort or agent["effort"]}
 
         def pick(other: bool) -> dict:
-            # The forked session must use the existing session's account, wherever the
+            # The forked session must use the existing session's identity, wherever the
             # recipe is; both sessions use the effort chosen for the first.
-            account = "personal" if personal or other else "work"
-            pick = pick_model(model, chosen["effort"], account, anywhere=True)
+            identity = "personal" if personal or other else "work"
+            pick = pick_model(model, chosen["effort"], identity, anywhere=True)
             chosen["effort"] = pick["effort"]
             return pick
 
@@ -346,8 +358,12 @@ def quiz_command(
 cli.add_command(agent_sessions.cli.main, "sessions")
 
 
-def script_command(name: str, help: str) -> click.Command:
-    def run(ctx: click.Context) -> None:
+def script_command(
+    name: str, help: str, main: Callable[[list[str]], None] | None = None
+) -> click.Command:
+    """libexec/agent-NAME, or `main` for a subcommand implemented in this package."""
+
+    def callback(ctx: click.Context) -> None:
         agent = ctx.find_root().params
         options = [
             *(["--personal"] if agent["personal"] else []),
@@ -355,9 +371,16 @@ def script_command(name: str, help: str) -> click.Command:
             *(["-m", agent["model"]] if agent["model"] else []),
             *(["-e", agent["effort"]] if agent["effort"] else []),
         ]
-        os.execvp(f"agent-{name}", [f"agent-{name}", *options, *ctx.args])
+        if main:
+            # Click would report ctrl-c as "Aborted!" with status 1.
+            try:
+                main([*options, *ctx.args])
+            except KeyboardInterrupt:
+                sys.exit(130)
+        else:
+            os.execvp(f"agent-{name}", [f"agent-{name}", *options, *ctx.args])
 
-    return Script(name, callback=click.pass_context(run), help=help)
+    return Script(name, callback=click.pass_context(callback), help=help)
 
 
 # Subcommands that accept agent's own -m, -e, -p and -w.
@@ -365,46 +388,35 @@ TAKES_MODEL_OPTIONS = {"start", "quiz", "with-input", "from-issues", "run", "new
 
 for name, help in SCRIPTS.items():
     cli.add_command(script_command(name, help))
+for name, (help, main) in MODULES.items():
+    cli.add_command(script_command(name, help, main))
 
 
-def account_flag(personal: bool, work: bool) -> str | None:
+def identity_flag(personal: bool, work: bool) -> str | None:
     if personal and work:
         raise click.UsageError("-p and -w are mutually exclusive")
     return "personal" if personal else "work" if work else None
 
 
 def start_session(
-    model: str | None, effort: str | None, account: str | None, args: list[str]
+    model: str | None, effort: str | None, identity: str | None, args: list[str]
 ) -> None:
-    pick = pick_model(model, effort, account)
-    os.environ.update(pick["env"])
-    os.execvp(pick["cli"], [pick["cli"], *pick["args"], *args])
+    chosen = pick.pick(model, effort, identity)
+    os.environ.update(chosen.env)
+    os.execvp(chosen.command[0], [*chosen.command, *args])
 
 
 def pick_model(
     model: str | None,
     effort: str | None,
-    account: str | None,
+    identity: str | None,
     anywhere: bool = False,
 ) -> dict:
-    argv = [
-        "agent-pick",
-        *(["-e", effort] if effort else []),
-        *([f"--{account}"] if account else []),
-        *(["--anywhere"] if anywhere else []),
-        *([model] if model else []),
-    ]
-    result = subprocess.run(argv, check=False, stdout=subprocess.PIPE, text=True)
-    if result.returncode:
-        raise SystemExit(result.returncode)
-    return json.loads(result.stdout)
+    return dataclasses.asdict(pick.pick(model, effort, identity, anywhere))
 
 
 def model_names(prefix: str) -> list[str]:
-    stdout = subprocess.run(
-        ["agent-pick", "--list"], check=True, stdout=subprocess.PIPE, text=True
-    ).stdout
-    names = [line.split()[0] for line in stdout.splitlines()]
+    names = [m.name for m in pick.available(config.load())]
     return [name for name in names if name.startswith(prefix)]
 
 

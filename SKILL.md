@@ -213,14 +213,14 @@ Usage: agent [OPTIONS] [COMMAND] [ARGS]...
   With no subcommand, start an interactive session, passing other options to the model's CLI (e.g.
   `agent -r`). The model is $AGENT_MODEL if set, else -m MODEL, else chosen with fzf; then the
   effort is $AGENT_EFFORT if set, else -e EFFORT, else chosen with fzf, for a model with efforts.
-  The account is chosen by the repo's directory (see [accounts] in agent-models.toml); -p/-w must
-  agree with it, and are required where it has no account.
+  The identity is chosen by the repo's directory (see [identities] in agent-models.toml); -p/-w must
+  agree with it, and are required where it has no identity.
 
 Options:
   -m TEXT         Model name from ~/.config/agent-models.toml.
   -e TEXT         Effort, from the model's efforts in ~/.config/agent-models.toml.
-  -p, --personal  Use the personal account.
-  -w, --work      Use the work account.
+  -p, --personal  Use the personal identity.
+  -w, --work      Use the work identity.
   --help          Show this message and exit.
 
 Commands:
@@ -303,7 +303,7 @@ Commands:
   pick
     Choose a model ($AGENT_MODEL, else NAME, else fzf) and print it as JSON.
 
-    agent pick [-p|-w] [--anywhere] [--default-account ACCOUNT] [--list] [NAME]
+    agent pick [-p|-w] [--anywhere] [--default-identity IDENTITY] [--list] [NAME]
 
   prepare-session
     Prepare a context recipe for a new session described in plain language.
@@ -314,7 +314,7 @@ Commands:
     the session; it never starts it.
 
   prices-refresh
-    Cache OpenRouter's model list, used for codex costs.
+    Cache OpenRouter's model list, used for codex and agy costs.
 
   quiz
     Ask a session prepared from RECIPE.toml and an existing session the same questions, and show
@@ -327,9 +327,9 @@ Commands:
   run
     Run a prompt non-interactively; the answer goes to stdout.
 
-    agent run [-p|-w] [--default-account ACCOUNT] [-m MODEL] [--no-tools]                prompt from stdin
-    agent run [-p|-w] [--default-account ACCOUNT] [-m MODEL] [--no-tools] FILE [ARG...]  prompt script
-    agent run --print-prompt FILE [ARG...]                           print its prompt instead
+    agent run [-p|-w] [--default-identity IDENTITY] [-m MODEL] [--no-tools]                prompt from stdin
+    agent run [-p|-w] [--default-identity IDENTITY] [-m MODEL] [--no-tools] FILE [ARG...]  prompt script
+    agent run --print-prompt FILE [ARG...]                             print its prompt instead
 
   sessions
     Find and resume the sessions you have had with coding agents.
