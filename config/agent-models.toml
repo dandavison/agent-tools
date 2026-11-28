@@ -19,7 +19,7 @@ profiles = ["claude", "codex", "agy", "pi"]
 instructions = ["~/src/devenv/temporal/dotfiles/AGENTS.md"]
 
 [identities.personal]
-paths = ["~/src/gitu", "~/src/delta"]
+paths = ["~/src/delta-tui", "~/src/delta"]
 profiles = ["claude-personal", "codex-personal", "agy", "pi"]
 
 # Profiles. A profile is a harness with its own config dir, which env sets for the profile's
