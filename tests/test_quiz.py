@@ -14,21 +14,36 @@ REPO = Path(__file__).parent.parent
 AGENT = Path(sys.executable).parent / "agent"
 
 CONFIG = """
+[identities.work]
+profiles = ["claude", "codex"]
+
+[identities.personal]
+profiles = ["claude-personal", "codex"]
+
+[profiles.claude]
+harness = "claude"
+
+[profiles.claude-personal]
+harness = "claude"
+
+[profiles.codex]
+harness = "codex"
+
 [[models]]
 name = "opus"
-cli = "claude"
+harness = "claude"
 model = "claude-opus-5-5"
 
 [[models]]
 name = "sonnet"
-cli = "claude"
+harness = "claude"
 model = "claude-sonnet-5-5"
 efforts = ["low", "high", "max"]
 effort = "high"
 
 [[models]]
 name = "terra"
-cli = "codex"
+harness = "codex"
 model = "gpt-6-terra"
 efforts = ["low", "xhigh"]
 """
@@ -107,9 +122,6 @@ def home(tmp_path: Path) -> Path:
     ]:
         (bin_dir / name).write_text(body)
         (bin_dir / name).chmod(0o755)
-    (bin_dir / "agent-pick").symlink_to(
-        REPO / "src" / "agent_tools" / "libexec" / "agent-pick"
-    )
     return tmp_path
 
 

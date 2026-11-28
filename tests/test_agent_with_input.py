@@ -18,34 +18,45 @@ REPO = Path(__file__).parent.parent
 SCRIPT_PATH = REPO / "src" / "agent_tools" / "libexec" / "agent-with-input"
 
 CONFIG = """
-[accounts.work]
+[identities.work]
 paths = ["ROOT/work"]
+profiles = ["claude", "codex"]
 
-[accounts.personal]
+[identities.personal]
 paths = ["ROOT/personal"]
+profiles = ["claude-personal", "codex"]
+
+[profiles.claude]
+harness = "claude"
+
+[profiles.claude-personal]
+harness = "claude"
 env = { CLAUDE_CONFIG_DIR = "/tmp/claude-personal" }
+
+[profiles.codex]
+harness = "codex"
 
 [[models]]
 name = "opus"
-cli = "claude"
+harness = "claude"
 model = "claude-opus-5-5"
 
 [[models]]
 name = "sonnet"
-cli = "claude"
+harness = "claude"
 model = "claude-sonnet-5-5"
 efforts = ["low", "high", "max"]
 effort = "high"
 
 [[models]]
 name = "terra"
-cli = "codex"
+harness = "codex"
 model = "gpt-6-terra"
 efforts = ["low", "xhigh"]
 
 [[models]]
 name = "luna"
-cli = "codex"
+harness = "codex"
 model = "gpt-6-luna"
 """
 
@@ -74,9 +85,6 @@ def home(tmp_path: Path) -> Path:
             f'echo "${{CLAUDE_CONFIG_DIR:-}}" > "{bin_dir}/{cli}.env"\n'
         )
         (bin_dir / cli).chmod(0o755)
-    (bin_dir / "agent-pick").symlink_to(
-        REPO / "src" / "agent_tools" / "libexec" / "agent-pick"
-    )
     return tmp_path
 
 

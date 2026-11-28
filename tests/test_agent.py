@@ -14,46 +14,57 @@ REPO = Path(__file__).parent.parent
 AGENT = Path(sys.executable).parent / "agent"
 LIBEXEC = REPO / "src" / "agent_tools" / "libexec"
 PATH_WITHOUT_SCRIPTS = ":".join(
-    d for d in os.environ["PATH"].split(":") if not (Path(d) / "agent-pick").exists()
+    d
+    for d in os.environ["PATH"].split(":")
+    if not (Path(d) / "agent-with-input").exists()
 )
 
 CONFIG = """
-[accounts.work]
+[identities.work]
 paths = ["ROOT/work"]
+profiles = ["claude", "codex"]
 
-[accounts.personal]
+[identities.personal]
 paths = ["ROOT/personal"]
+profiles = ["claude-personal", "codex"]
+
+[profiles.claude]
+harness = "claude"
+
+[profiles.claude-personal]
+harness = "claude"
 env = { CLAUDE_CONFIG_DIR = "/tmp/claude-personal" }
+
+[profiles.codex]
+harness = "codex"
 
 [[models]]
 name = "opus"
-cli = "claude"
+harness = "claude"
 model = "claude-opus-5-5"
 
 [[models]]
 name = "sonnet"
-cli = "claude"
+harness = "claude"
 model = "claude-sonnet-5-5"
 efforts = ["low", "high", "max"]
 effort = "high"
 
 [[models]]
 name = "terra"
-cli = "codex"
+harness = "codex"
 model = "gpt-6-terra"
 efforts = ["low", "xhigh"]
 
 [[models]]
 name = "luna"
-cli = "codex"
+harness = "codex"
 model = "gpt-6-luna"
 """
 
 WRAPPED = [
     "with-input",
     "from-issues",
-    "run",
-    "pick",
     "prices-refresh",
     "mlx-serve",
     "prepare-session",
@@ -72,7 +83,7 @@ def home(tmp_path: Path) -> Path:
     bin_dir.mkdir()
     libexec = tmp_path / "libexec"
     libexec.mkdir()
-    scripts = [f"agent-{w}" for w in WRAPPED if w != "pick"]
+    scripts = [f"agent-{w}" for w in WRAPPED]
     for dir, cli in [(bin_dir, "claude"), (bin_dir, "codex")] + [
         (libexec, s) for s in scripts
     ]:
@@ -82,7 +93,6 @@ def home(tmp_path: Path) -> Path:
             f'echo "${{CLAUDE_CONFIG_DIR:-}}" > "{bin_dir}/{cli}.env"\n'
         )
         (dir / cli).chmod(0o755)
-    (libexec / "agent-pick").symlink_to(LIBEXEC / "agent-pick")
     return tmp_path
 
 
@@ -150,7 +160,7 @@ def test_personal_sets_account_env(home: Path) -> None:
     assert (home / "bin" / "claude.env").read_text().strip() == "/tmp/claude-personal"
 
 
-@pytest.mark.parametrize("script", ["with-input", "from-issues", "run", "new"])
+@pytest.mark.parametrize("script", ["with-input", "from-issues", "new"])
 @pytest.mark.parametrize("personal", ["--personal", "-p"])
 def test_personal_before_script_goes_to_script(
     home: Path, script: str, personal: str
@@ -158,6 +168,25 @@ def test_personal_before_script_goes_to_script(
     result = run(home, personal, "-m", "opus", script, "x")
     assert result.returncode == 0, result.stderr
     assert argv(home, f"agent-{script}") == ["--personal", "-m", "opus", "x"]
+
+
+@pytest.mark.parametrize("personal", ["--personal", "-p"])
+def test_personal_before_run_goes_to_run(home: Path, personal: str) -> None:
+    result = run(home, personal, "-m", "opus", "run", cwd="personal")
+    assert result.returncode == 0, result.stderr
+    assert (home / "bin" / "claude.env").read_text().strip() == "/tmp/claude-personal"
+    assert argv(home, "claude")[:2] == ["--model", "claude-opus-5-5"]
+
+
+def test_effort_before_run_goes_to_run(home: Path) -> None:
+    result = run(home, "-m", "sonnet", "-e", "low", "run")
+    assert result.returncode == 0, result.stderr
+    assert argv(home, "claude")[:4] == [
+        "--model",
+        "claude-sonnet-5-5",
+        "--effort",
+        "low",
+    ]
 
 
 @pytest.mark.parametrize("script", ["prices-refresh", "exfiltrate"])
@@ -179,12 +208,12 @@ def test_agent_model_env_overrides_m(home: Path) -> None:
 def test_help_documents_every_subcommand_in_full(home: Path) -> None:
     result = run(home, "--help")
     assert result.returncode == 0, result.stderr
-    for subcommand in ["start", *WRAPPED]:
+    for subcommand in ["start", "run", "pick", *WRAPPED]:
         assert f"\n  {subcommand}\n" in result.stdout, subcommand
     assert "agent from-issues [-R OWNER/REPO]" in result.stdout
 
 
-@pytest.mark.parametrize("subcommand", [w for w in WRAPPED if w != "pick"])
+@pytest.mark.parametrize("subcommand", WRAPPED)
 def test_subcommand_runs_its_script_with_args(home: Path, subcommand: str) -> None:
     result = run(home, subcommand, "-m", "opus", "--", "x")
     assert result.returncode == 0, result.stderr
@@ -221,10 +250,9 @@ def test_procedure_is_a_prompt_script_run_by_agent_run(name: str) -> None:
 
 
 def test_ctrl_c_in_pick_exits_without_traceback(home: Path) -> None:
-    pick = home / "libexec" / "agent-pick"
-    pick.unlink()
-    pick.write_text("#!/usr/bin/env bash\nexit 130\n")
-    pick.chmod(0o755)
+    fzf = home / "bin" / "fzf"
+    fzf.write_text("#!/usr/bin/env bash\nexit 130\n")
+    fzf.chmod(0o755)
     result = run(home)
     assert result.returncode == 130
     assert "Traceback" not in result.stderr
@@ -301,7 +329,7 @@ def test_print_prompt_prints_a_procedure_instead_of_running_it(home: Path) -> No
     assert not (home / "bin" / "claude.argv").exists()
 
 
-@pytest.mark.parametrize("script", ["with-input", "from-issues", "run", "new"])
+@pytest.mark.parametrize("script", ["with-input", "from-issues", "new"])
 @pytest.mark.parametrize("work", ["--work", "-w"])
 def test_work_before_script_goes_to_script(home: Path, script: str, work: str) -> None:
     result = run(home, work, "-m", "opus", script, "x")
@@ -317,7 +345,7 @@ def test_session_in_unmatched_path_fails(home: Path) -> None:
 
 
 @pytest.mark.parametrize(("flag", "cwd"), [("-p", "work"), ("-w", "personal")])
-def test_session_account_flag_contradicting_path_fails(
+def test_session_identity_flag_contradicting_path_fails(
     home: Path, flag: str, cwd: str
 ) -> None:
     result = run(home, flag, "-m", "opus", cwd=cwd)
@@ -337,7 +365,7 @@ def test_effort_goes_to_cli(home: Path) -> None:
     ]
 
 
-@pytest.mark.parametrize("script", ["with-input", "from-issues", "run", "new"])
+@pytest.mark.parametrize("script", ["with-input", "from-issues", "new"])
 def test_effort_before_script_goes_to_script(home: Path, script: str) -> None:
     result = run(home, "-e", "high", script, "x")
     assert result.returncode == 0, result.stderr

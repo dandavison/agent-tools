@@ -1,4 +1,4 @@
-"""Tests for agent overview, using fake agent-run and open."""
+"""Tests for agent overview, using fake agent run and open."""
 
 from __future__ import annotations
 
@@ -39,15 +39,15 @@ def home(tmp_path: Path) -> Path:
     (tmp_path / "plan.md").write_text("# Steps\n" + "x" * 400)
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
-    (bin_dir / "agent-run").write_text(
+    (bin_dir / "agent").write_text(
         "#!/usr/bin/env bash\n"
-        f'printf "%s " "$@" >> "{bin_dir}/agent-run.calls"; echo >> "{bin_dir}/agent-run.calls"\n'
+        f'printf "%s " "$@" >> "{bin_dir}/agent.calls"; echo >> "{bin_dir}/agent.calls"\n'
         'cat > /dev/null; echo "summary of source"\n'
     )
     (bin_dir / "open").write_text(
         f'#!/usr/bin/env bash\necho "$1" > "{bin_dir}/open.argv"\n'
     )
-    for name in ["agent-run", "open"]:
+    for name in ["agent", "open"]:
         (bin_dir / name).chmod(0o755)
     return tmp_path
 
@@ -107,14 +107,14 @@ def test_each_source_has_tokens_headings_and_a_summary(home: Path) -> None:
 
 def test_summaries_use_haiku_without_tools_by_default(home: Path) -> None:
     assert overview(home).returncode == 0
-    calls = (home / "bin" / "agent-run.calls").read_text().splitlines()
-    assert calls == ["-m haiku --no-tools "] * 2
+    calls = (home / "bin" / "agent.calls").read_text().splitlines()
+    assert calls == ["run -m haiku --no-tools "] * 2
 
 
 def test_m_chooses_the_summary_model(home: Path) -> None:
     assert overview(home, "-m", "sonnet").returncode == 0
-    calls = (home / "bin" / "agent-run.calls").read_text().splitlines()
-    assert calls == ["-m sonnet --no-tools "] * 2
+    calls = (home / "bin" / "agent.calls").read_text().splitlines()
+    assert calls == ["run -m sonnet --no-tools "] * 2
 
 
 def test_page_escapes_script_end_tags(home: Path) -> None:

@@ -4,51 +4,80 @@
 # requires-python = ">=3.12"
 # dependencies = ["pytest"]
 # ///
-"""Tests for agent-run, using fake claude and codex executables."""
+"""Tests for agent run, using fake claude, codex and agy executables."""
 
 from __future__ import annotations
 
 import json
 import os
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 
 REPO = Path(__file__).parent.parent
-SCRIPT_PATH = REPO / "src" / "agent_tools" / "libexec" / "agent-run"
+AGENT = Path(sys.executable).parent / "agent"
+LIBEXEC = REPO / "src" / "agent_tools" / "libexec"
 
 CONFIG = """
-[accounts.work]
+[identities.work]
 paths = ["ROOT/work"]
+profiles = ["claude", "codex", "agy"]
 
-[accounts.personal]
+[identities.personal]
 paths = ["ROOT/personal"]
+profiles = ["claude-personal", "codex"]
+
+[profiles.claude]
+harness = "claude"
+
+[profiles.claude-personal]
+harness = "claude"
 env = { CLAUDE_CONFIG_DIR = "/tmp/claude-personal" }
+
+[profiles.codex]
+harness = "codex"
+
+[profiles.agy]
+harness = "agy"
 
 [[models]]
 name = "opus"
-cli = "claude"
+harness = "claude"
 model = "claude-opus-5-5"
 
 [[models]]
 name = "sonnet"
-cli = "claude"
+harness = "claude"
 model = "claude-sonnet-5-5"
 efforts = ["low", "high", "max"]
 effort = "high"
 
 [[models]]
 name = "terra"
-cli = "codex"
+harness = "codex"
 model = "gpt-6-terra"
 efforts = ["low", "xhigh"]
 
 [[models]]
 name = "luna"
-cli = "codex"
+harness = "codex"
 model = "gpt-6-luna"
 openrouter = "openai/gpt-6-luna"
+
+[[models]]
+name = "neon"
+harness = "agy"
+model = "gemini-4-neon"
+openrouter = "google/gemini-4-neon"
+efforts = ["low", "high"]
+effort = "low"
+
+[[models]]
+name = "hydrogen"
+harness = "agy"
+model = "gemini-4-hydrogen"
 """
 
 OPENROUTER_MODELS = {
@@ -61,7 +90,16 @@ OPENROUTER_MODELS = {
                 "input_cache_read": "0",
                 "input_cache_write": "0",
             },
-        }
+        },
+        {
+            "id": "google/gemini-4-neon",
+            "pricing": {
+                "prompt": "0.000003",
+                "completion": "0.000015",
+                "input_cache_read": "0.0000003",
+                "input_cache_write": "0",
+            },
+        },
     ]
 }
 
@@ -89,6 +127,93 @@ CODEX_EVENTS = [
 ]
 
 
+AGY_EVENTS = [
+    {"event": "init", "conversation_id": "c1", "init": {"model": "gemini-4-neon"}},
+    {
+        "event": "step_update",
+        "step_update": {"step_index": 0, "state": "DONE", "step_type": "user_input"},
+    },
+    {
+        "event": "step_update",
+        "step_update": {
+            "step_index": 1,
+            "state": "ACTIVE",
+            "step_type": "tool",
+            "tool_name": "run_command",
+            "tool_info": {"name": "run_command", "parameters": {"CommandLine": "ls"}},
+        },
+    },
+    {
+        "event": "step_update",
+        "step_update": {
+            "step_index": 1,
+            "state": "DONE",
+            "step_type": "tool",
+            "tool_name": "run_command",
+            "tool_info": {
+                "name": "run_command",
+                "parameters": {"CommandLine": "ls"},
+                "output": "a.txt",
+            },
+        },
+    },
+    {
+        "event": "step_update",
+        "step_update": {
+            "step_index": 2,
+            "state": "ACTIVE",
+            "step_type": "agent_response",
+            "text_delta": "the ",
+        },
+    },
+    {
+        "event": "step_update",
+        "step_update": {
+            "step_index": 2,
+            "state": "DONE",
+            "step_type": "agent_response",
+            "text_delta": "answer",
+        },
+    },
+    {
+        "event": "result",
+        "result": {
+            "conversation_id": "c1",
+            "status": "SUCCESS",
+            "response": "the answer",
+            "num_turns": 1,
+            "usage": {
+                "input_tokens": 1000,
+                "output_tokens": 400,
+                "thinking_tokens": 100,
+                "cache_read_tokens": 10000,
+                "total_tokens": 1500,
+            },
+        },
+    },
+]
+
+AGY_FAILURE = [
+    {
+        "event": "result",
+        "result": {
+            "conversation_id": "",
+            "status": "ERROR",
+            "response": "",
+            "error": "model gemini-4-neon is not recognized",
+            "num_turns": 0,
+            "usage": {
+                "input_tokens": 0,
+                "output_tokens": 0,
+                "thinking_tokens": 0,
+                "cache_read_tokens": 0,
+                "total_tokens": 0,
+            },
+        },
+    },
+]
+
+
 def fake_cli(path: Path, events: list[dict]) -> None:
     """Record argv and the CLAUDE_CONFIG_DIR env var, then emit canned events."""
     lines = "\n".join(json.dumps(e) for e in events)
@@ -111,9 +236,7 @@ def home(tmp_path: Path) -> Path:
     bin_dir.mkdir()
     fake_cli(bin_dir / "claude", CLAUDE_EVENTS)
     fake_cli(bin_dir / "codex", CODEX_EVENTS)
-    (bin_dir / "agent-pick").symlink_to(
-        REPO / "src" / "agent_tools" / "libexec" / "agent-pick"
-    )
+    fake_cli(bin_dir / "agy", AGY_EVENTS)
     return tmp_path
 
 
@@ -126,7 +249,7 @@ def run(
 ) -> subprocess.CompletedProcess[str]:
     base_env = {k: v for k, v in os.environ.items() if k != "AGENT_MODEL"}
     return subprocess.run(
-        [str(SCRIPT_PATH), *args],
+        [str(AGENT), "run", *args],
         input=stdin,
         capture_output=True,
         check=False,
@@ -149,7 +272,7 @@ def prompt_sent_to(home: Path, cli: str) -> str:
 @pytest.fixture
 def script(home: Path) -> Path:
     path = home / "standup"
-    path.write_text("#!/usr/bin/env -S agent-run -m opus\nSummarise.\n")
+    path.write_text("#!/usr/bin/env -S agent run -m opus\nSummarise.\n")
     return path
 
 
@@ -230,8 +353,53 @@ def test_codex_answer_on_stdout_cost_on_stderr(home: Path) -> None:
     assert "$0.002" in result.stderr
 
 
+def test_agy_answer_on_stdout_tool_calls_and_cost_on_stderr(home: Path) -> None:
+    result = run(home, "-m", "neon", stdin="hello")
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "the answer\n"
+    lines = result.stderr.splitlines()
+    assert lines[0] == "[tool: run_command] ls"
+    # 1000 input at $3, 10000 cached at $0.30, 500 output and thinking at $15, per million.
+    assert lines[-1] == "--- done: $0.0135 ---"
+
+
+def test_agy_prompt_is_the_value_of_print(home: Path) -> None:
+    result = run(home, "-m", "neon", stdin="hello")
+    assert result.returncode == 0, result.stderr
+    argv = (home / "bin" / "agy.argv").read_text().splitlines()
+    assert argv[:3] == ["--model", "gemini-4-neon", "--effort"]
+    assert argv[-2:] == ["--print", "hello"]
+    assert argv[argv.index("--output-format") + 1] == "stream-json"
+
+
+def test_agy_without_price_counts_tokens(home: Path) -> None:
+    result = run(home, "-m", "hydrogen", stdin="hello")
+    assert result.returncode == 0, result.stderr
+    assert result.stderr.splitlines()[-1] == "--- done: 11500 tokens ---"
+
+
+def test_agy_failure_is_reported(home: Path) -> None:
+    fake_cli(home / "bin" / "agy", AGY_FAILURE)
+    result = run(home, "-m", "neon", stdin="hello")
+    assert "not recognized" in result.stderr
+
+
+def test_no_tools_agy_fails(home: Path) -> None:
+    result = run(home, "--no-tools", "-m", "neon", stdin="hello")
+    assert result.returncode != 0
+    assert "agy" in result.stderr
+    assert not (home / "bin" / "agy.argv").exists()
+
+
+def test_model_whose_harness_the_identity_has_no_profile_for_fails(home: Path) -> None:
+    result = run(home, "-m", "neon", stdin="hello", cwd="personal")
+    assert result.returncode != 0
+    assert "agy" in result.stderr
+    assert not (home / "bin" / "agy.argv").exists()
+
+
 @pytest.mark.parametrize("personal", ["--personal", "-p"])
-def test_personal_sets_account_env(home: Path, personal: str) -> None:
+def test_personal_sets_profile_env(home: Path, personal: str) -> None:
     result = run(home, personal, "-m", "opus", stdin="hello", cwd="personal")
     assert result.returncode == 0, result.stderr
     assert (home / "bin" / "claude.env").read_text().strip() == "/tmp/claude-personal"
@@ -259,38 +427,38 @@ def test_ctrl_c_exits_without_traceback(home: Path) -> None:
     assert "Traceback" not in result.stderr
 
 
-def test_account_flag_overrides_path(home: Path) -> None:
+def test_identity_flag_overrides_path(home: Path) -> None:
     result = run(home, "-p", "-m", "opus", stdin="hello", cwd="work")
     assert result.returncode == 0, result.stderr
     assert (home / "bin" / "claude.env").read_text().strip() == "/tmp/claude-personal"
 
 
-def test_unmatched_path_without_account_flag_fails(home: Path) -> None:
+def test_unmatched_path_without_identity_flag_fails(home: Path) -> None:
     (home / "other").mkdir()
     result = run(home, "-m", "opus", stdin="hello", cwd="other")
     assert result.returncode != 0
 
 
-def test_default_account_is_used_for_unmatched_path(home: Path) -> None:
+def test_default_identity_is_used_for_unmatched_path(home: Path) -> None:
     (home / "other").mkdir()
     result = run(
-        home, "--default-account", "personal", "-m", "opus", stdin="hello", cwd="other"
+        home, "--default-identity", "personal", "-m", "opus", stdin="hello", cwd="other"
     )
     assert result.returncode == 0, result.stderr
     assert (home / "bin" / "claude.env").read_text().strip() == "/tmp/claude-personal"
 
 
-def test_default_account_does_not_override_path(home: Path) -> None:
+def test_default_identity_does_not_override_path(home: Path) -> None:
     result = run(
-        home, "--default-account", "personal", "-m", "opus", stdin="hello", cwd="work"
+        home, "--default-identity", "personal", "-m", "opus", stdin="hello", cwd="work"
     )
     assert result.returncode == 0, result.stderr
     assert (home / "bin" / "claude.env").read_text().strip() != "/tmp/claude-personal"
 
 
 @pytest.mark.parametrize("script", ["suggest-command", "exfiltrate", "prepare-session"])
-def test_prompt_script_declares_its_account(script: str) -> None:
-    shebang = (SCRIPT_PATH.parent / f"agent-{script}").read_text().splitlines()[0]
+def test_prompt_script_declares_its_identity(script: str) -> None:
+    shebang = (LIBEXEC / f"agent-{script}").read_text().splitlines()[0]
     assert shebang.startswith("#!/usr/bin/env -S agent run ")
     assert {"-w", "-p"} & set(shebang.split())
 
@@ -300,6 +468,7 @@ def test_prompt_script_declares_its_account(script: str) -> None:
     [
         ("sonnet", "claude", ["--effort", "low"]),
         ("terra", "codex", ["-c", "model_reasoning_effort=low"]),
+        ("neon", "agy", ["--effort", "low"]),
     ],
 )
 def test_effort_goes_to_cli(home: Path, name: str, cli: str, args: list[str]) -> None:
@@ -326,5 +495,5 @@ def test_no_effort_without_terminal_or_default_fails(home: Path) -> None:
 # suggest-command gets its model and effort from the Ctrl-X Ctrl-A widget (tests/test-agent-text).
 @pytest.mark.parametrize("script", ["exfiltrate", "prepare-session"])
 def test_prompt_script_declares_its_effort(script: str) -> None:
-    shebang = (SCRIPT_PATH.parent / f"agent-{script}").read_text().splitlines()[0]
+    shebang = (LIBEXEC / f"agent-{script}").read_text().splitlines()[0]
     assert "-e" in shebang.split()

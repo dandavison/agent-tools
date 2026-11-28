@@ -13,9 +13,9 @@ EOF
 
 source "${0:A:h:h}/shell/agent.zsh"
 
-[[ $(agent-text-command "what's in *.txt? |") = "agent run --default-account personal <<< 'what'\\''s in *.txt?'" ]]
-[[ $(agent-text-command "fix the build|  ") = "agent run --default-account personal <<< 'fix the build'" ]]
-[[ $(agent-text-command "explain this | luna") = "agent run --default-account personal -m luna <<< 'explain this'" ]]
+[[ $(agent-text-command "what's in *.txt? |") = "agent run --default-identity personal <<< 'what'\\''s in *.txt?'" ]]
+[[ $(agent-text-command "fix the build|  ") = "agent run --default-identity personal <<< 'fix the build'" ]]
+[[ $(agent-text-command "explain this | luna") = "agent run --default-identity personal -m luna <<< 'explain this'" ]]
 [[ $(agent-text-command "ls | less") = "" ]]
 [[ $(agent-text-command "echo '|'") = "" ]]
 [[ $(agent-text-command "true ||") = "" ]]
