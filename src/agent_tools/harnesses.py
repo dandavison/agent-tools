@@ -17,7 +17,10 @@ DIM, RESET = ("\x1b[2m", "\x1b[0m") if sys.stderr.isatty() else ("", "")
 
 @dataclass(frozen=True)
 class Login:
-    """Who a profile's harness is logged in as, as far as its login store says."""
+    """Who a profile's harness is logged in as, as far as its login store says.
+
+    No org means not logged in to an organization's account.
+    """
 
     store: Path
     org: str | None
@@ -51,8 +54,7 @@ class Harness(Protocol):
         ...
 
     def login(self, env: Mapping[str, str]) -> Login | None:
-        """The login of the profile whose env this is; None if the harness cannot
-        tell, or is not logged in."""
+        """The login of the profile whose env this is; None if the harness cannot tell."""
         ...
 
 
@@ -96,7 +98,7 @@ class Claude:
             else Path.home() / ".claude.json"
         )
         if not store.exists():
-            return None
+            return Login(store, None, None)
         oauth = json.loads(store.read_text()).get("oauthAccount") or {}
         return Login(store, oauth.get("organizationUuid"), oauth.get("emailAddress"))
 

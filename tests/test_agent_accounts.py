@@ -119,7 +119,7 @@ def test_a_profile_shows_its_harness_its_settings_and_its_accounts_with_their_bi
         "work-subscription (subscription)" in claude and "work-console (api)" in claude
     )
     personal = line(lines, "claude-personal")
-    assert f"CLAUDE_CONFIG_DIR={Path('~/.claude-personal').expanduser()}" in personal
+    assert f"CLAUDE_CONFIG_DIR={home / '.claude-personal'}" in personal
     assert "personal-subscription (subscription)" in personal
 
 

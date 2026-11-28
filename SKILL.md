@@ -224,6 +224,12 @@ Options:
   --help          Show this message and exit.
 
 Commands:
+  accounts
+    Show each identity's profiles, their accounts, and who each is logged in as.
+
+    Read from ~/.config/agent-models.toml, and from each harness's login store; only claude says who
+    it is logged in as.
+
   context
     Print an agent's context, built from SOURCES or a RECIPE.toml, as Markdown.
 

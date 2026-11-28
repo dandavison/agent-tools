@@ -12,7 +12,7 @@ from typing import TextIO
 import click
 
 import agent_sessions.cli
-from agent_tools import config, pick, run, tokens
+from agent_tools import accounts, config, pick, run, tokens
 from agent_tools.ctx import OverBudget, SourceError, build, build_recipe
 from agent_tools.describe import describe_issues
 from agent_tools.overview import write_overview
@@ -253,6 +253,17 @@ def context_command(
         raise click.ClickException("over budget; compression is not implemented") from e
     except SourceError as e:
         raise click.ClickException(str(e)) from e
+
+
+@cli.command("accounts")
+def accounts_command() -> None:
+    """Show each identity's profiles, their accounts, and who each is logged in as.
+
+    Read from ~/.config/agent-models.toml, and from each harness's login store;
+    only claude says who it is logged in as.
+    """
+    for line in accounts.lines(config.load()):
+        click.echo(line)
 
 
 @cli.command("count-tokens")
