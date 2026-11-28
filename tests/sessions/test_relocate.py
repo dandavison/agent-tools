@@ -178,3 +178,14 @@ def test_a_dry_run_changes_nothing_and_says_what_would_change(home: Path) -> Non
 
 def test_moves_are_read_one_per_line_old_then_new() -> None:
     assert relocate.parse_moves(f"{OLD}\t{NEW}\n{OLD_TASK}\t{NEW_TASK}\n") == MOVES
+
+
+def test_a_session_moves_by_the_directory_it_is_filed_under(home: Path) -> None:
+    """Claude files a session under the directory it was started in; the cwd its
+    records carry can be another one it moved to."""
+    projects = home / ".claude" / "projects"
+    path = transcript(projects, OLD)
+    path.parent.rename(projects / claude.encode(OLD_TASK))
+    relocate.relocate(MOVES, home)
+    moved = projects / claude.encode(NEW_TASK) / f"{NATIVE}.jsonl"
+    assert records(moved)[0]["cwd"] == NEW
