@@ -2,15 +2,16 @@
 each profile is logged in as now."""
 
 import os
-from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from rich import box
+from rich.console import Console
+from rich.table import Table
+from rich.text import Text
+
 from agent_tools.config import Account, Config, Profile
 from agent_tools.harnesses import HARNESSES, Login
-
-BOLD, DIM, RESET = "\x1b[1m", "\x1b[2m", "\x1b[0m"
-GREEN, YELLOW, RED = "\x1b[32m", "\x1b[33m", "\x1b[31m"
 
 
 def data(cfg: Config) -> dict[str, Any]:
@@ -49,37 +50,33 @@ def _profile_data(profile: Profile) -> dict[str, Any]:
     }
 
 
-Paint = Callable[[str, str], str]
-# Text, and the style it is painted in ("" for none). Text is padded before painting,
-# so that escape sequences do not upset the columns.
-Cell = tuple[str, str]
+HEADER = ("Harness", "Account", "Logged in as", "Config dir")
 
 
-def lines(cfg: Config, color: bool) -> list[str]:
-    """Each identity, with its paths, then a row per profile: the harness, its accounts,
-    who it is logged in as, and its config dir. A blank line separates identities, and a
-    note at the end names the harnesses that cannot say who they are logged in as."""
-    paint = _painter(color)
+def render(cfg: Config, console: Console) -> None:
+    """A table per identity, titled with its name and paths, with a row per profile: the
+    harness, its accounts, who it is logged in as, and its config dir. Columns are as
+    wide in every table, so that the tables line up. A note at the end names the
+    harnesses that cannot say who they are logged in as."""
     rows = {
         identity.name: [_row(profile) for profile in identity.profiles]
         for identity in cfg.identities.values()
     }
     widths = [
-        max((len(row[i][0]) for rs in rows.values() for row in rs), default=0)
-        for i in range(3)
+        max([len(HEADER[i]), *(len(r[i].plain) for rs in rows.values() for r in rs)])
+        for i in range(len(HEADER))
     ]
-    out: list[str] = []
     for identity in cfg.identities.values():
-        if out:
-            out.append("")
-        paths = "  ".join(_home(p) for p in identity.paths)
-        out.append(f"{paint(BOLD, identity.name)}  {paint(DIM, paths)}")
+        title = Text(identity.name, style="bold")
+        title.append("  " + "  ".join(_home(p) for p in identity.paths), style="dim")
+        console.print(title)
+        table = Table(box=box.ROUNDED, header_style="bold")
+        for header, width in zip(HEADER, widths, strict=True):
+            table.add_column(header, min_width=width, no_wrap=True)
         for row in rows[identity.name]:
-            cells = [
-                paint(style, text.ljust(widths[i]) if i < 3 else text)
-                for i, (text, style) in enumerate(row)
-            ]
-            out.append(("  " + "  ".join(cells)).rstrip())
+            table.add_row(*row)
+        console.print(table)
+        console.print()
     unknown = list(
         dict.fromkeys(
             p.harness
@@ -95,31 +92,30 @@ def lines(cfg: Config, color: bool) -> list[str]:
             if len(unknown) == 1
             else f"{', '.join(unknown[:-1])} and {unknown[-1]}"
         )
-        out += ["", paint(DIM, f"? {names} cannot say who {they} logged in as.")]
-    return out
+        console.print(f"? {names} cannot say who {they} logged in as.", style="dim")
 
 
-def _row(profile: Profile) -> list[Cell]:
+def _row(profile: Profile) -> list[Text]:
     accounts = ", ".join(f"{a.name} ({a.billing})" for a in profile.accounts)
     config_dirs = "  ".join(_home(Path(v)) for v in profile.env.values())
     return [
-        (profile.harness, ""),
-        (accounts, ""),
-        _login_cell(profile),
-        (config_dirs, DIM),
+        Text(profile.harness),
+        Text(accounts),
+        _login_text(profile),
+        Text(config_dirs, style="dim"),
     ]
 
 
-def _login_cell(profile: Profile) -> Cell:
+def _login_text(profile: Profile) -> Text:
     login = _login(profile)
     if login is None:
-        return ("?", DIM)
+        return Text("?", style="dim")
     if login.org is None:
-        return ("○ not logged in", YELLOW)
+        return Text("○ not logged in", style="yellow")
     if _logged_in_to(profile, login):
-        return (f"✓ {login.email or 'logged in'}", GREEN)
+        return Text(f"✓ {login.email or 'logged in'}", style="green")
     who = f"{login.email}, " if login.email else ""
-    return (f"✗ {who}org {login.org}, none of its accounts", RED)
+    return Text(f"✗ {who}org {login.org}, none of its accounts", style="red")
 
 
 def _login(profile: Profile) -> Login | None:
@@ -135,10 +131,3 @@ def _home(path: Path) -> str:
     if path == home or home in path.parents:
         return "~" + str(path)[len(str(home)) :]
     return str(path)
-
-
-def _painter(color: bool) -> Paint:
-    def paint(style: str, text: str) -> str:
-        return f"{style}{text}{RESET}" if color else text
-
-    return paint

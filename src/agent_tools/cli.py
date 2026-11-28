@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import TextIO
 
 import click
+from rich.console import Console
 
 import agent_sessions.cli
 from agent_tools import accounts, config, pick, run, tokens
@@ -269,9 +270,10 @@ def accounts_command(as_json: bool) -> None:
     if as_json:
         click.echo(json.dumps(accounts.data(cfg), indent=2))
         return
-    color = sys.stdout.isatty() and "NO_COLOR" not in os.environ
-    for line in accounts.lines(cfg, color):
-        click.echo(line)
+    # Not on a terminal, rich would wrap at 80 columns.
+    accounts.render(
+        cfg, Console(highlight=False, width=None if sys.stdout.isatty() else 1000)
+    )
 
 
 @cli.command("count-tokens")
