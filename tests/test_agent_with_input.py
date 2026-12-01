@@ -61,6 +61,7 @@ model = "gpt-6-luna"
 """
 
 FAKE_TMUX = """\
+printf '%s\\n' "$*" >> "$TMUX_LOG"
 case "$1" in
     load-buffer) cat > /dev/null ;;
     display-message) echo /dev/null ;;
@@ -105,6 +106,7 @@ def run(
             "AGENT_PICK_HISTORY": str(home / "pick-history.json"),
             "TMUX": "fake",
             "TMUX_PANE": "%0",
+            "TMUX_LOG": str(home / "bin" / "tmux.log"),
             **(env or {}),
         },
     )
@@ -161,3 +163,14 @@ def test_effort_goes_to_cli(home: Path) -> None:
     result = run(home, "-m", "sonnet", "-e", "max")
     assert result.returncode == 0, result.stderr
     assert argv(home, "claude") == ["--model", "claude-sonnet-5-5", "--effort", "max"]
+
+
+def test_disables_pane_input_until_paste(home: Path) -> None:
+    result = run(home, "-m", "opus")
+    assert result.returncode == 0, result.stderr
+    calls = (home / "bin" / "tmux.log").read_text().splitlines()
+    disable_idx = calls.index("select-pane -t %0 -d")
+    capture_idx = next(i for i, c in enumerate(calls) if c.startswith("capture-pane "))
+    enable_idx = calls.index("select-pane -t %0 -e")
+    paste_idx = next(i for i, c in enumerate(calls) if c.startswith("paste-buffer "))
+    assert disable_idx < capture_idx < enable_idx < paste_idx
