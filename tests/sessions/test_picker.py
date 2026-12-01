@@ -98,6 +98,27 @@ def test_accounts_narrow_to_one(conn) -> None:
     assert [r[1] for r in rows(conn, "worktrees", accounts="work")] == ["claude:w1"]
 
 
+def test_agy_sessions_appear_in_search_and_can_be_isolated(conn) -> None:
+    db.write_session(
+        conn,
+        session(
+            "agy:g1",
+            agent="agy",
+            project="agent-tools",
+            title="agy search",
+            ended_at=NOW - 50,
+        ),
+    )
+    db.write_nodes(conn, [Node("agy:g1", "s000000", None, 0, "user", NOW - 50, "worktrees in agy")])
+    db.reindex_fts(conn)
+    conn.commit()
+
+    all_rows = rows(conn, "worktrees")
+    assert [r[1] for r in all_rows] == ["claude:w1", "agy:g1", "claude-personal:p1"]
+    assert PLAIN.sub("", all_rows[1][-1]).startswith("g ")
+    assert [r[1] for r in rows(conn, "worktrees", accounts="agy")] == ["agy:g1"]
+
+
 def test_the_account_is_shown(conn) -> None:
     shown = [PLAIN.sub("", r[-1]) for r in rows(conn, "worktrees")]
     assert shown[0].startswith("w ") and shown[1].startswith("p ")
@@ -188,7 +209,7 @@ def test_a_preview_of_a_recent_session_is_its_last_turn() -> None:
 
 def test_the_mode_line_shows_the_accounts_searched() -> None:
     args = picker.app(here="wormhole").fzf_args()
-    assert args[args.index("--footer") + 1] == "p w"
+    assert args[args.index("--footer") + 1] == "p w g"
 
 
 def test_alt_dot_limits_to_the_project_run_in() -> None:
@@ -203,6 +224,7 @@ def test_accounts_are_chosen_by_key_and_matching_is_toggled() -> None:
     keys = bound(picker.app(here=None).fzf_args())
     assert keys["alt-p"].endswith("_toggle accounts personal)")
     assert keys["alt-w"].endswith("_toggle accounts work)")
+    assert keys["alt-g"].endswith("_toggle accounts agy)")
     assert keys["alt-a"].endswith("_toggle accounts both)")
     assert "_toggle match" in keys["alt-m"]
 
@@ -262,7 +284,13 @@ def test_latest_reads_the_accounts_chosen(recent) -> None:
     picker.latest_rows(LATEST, 30)
     picker.latest_rows(LATEST | {"accounts": "personal"}, 30)
     picker.latest_rows(LATEST | {"accounts": "work"}, 30)
-    assert recent == [["claude-personal", "claude"], ["claude-personal"], ["claude"]]
+    picker.latest_rows(LATEST | {"accounts": "agy"}, 30)
+    assert recent == [
+        ["claude-personal", "claude", "agy"],
+        ["claude-personal"],
+        ["claude"],
+        ["agy"],
+    ]
 
 
 def test_latest_shows_only_running_sessions_unless_others_are_shown(recent) -> None:
@@ -272,7 +300,7 @@ def test_latest_shows_only_running_sessions_unless_others_are_shown(recent) -> N
 
 def test_latest_starts_with_only_running_sessions_and_alt_comma_shows_others() -> None:
     args = picker.app(here=None).fzf_args()
-    assert args[args.index("--footer") + 1] == "p w"
+    assert args[args.index("--footer") + 1] == "p w g"
     assert bound(args)["alt-,"].endswith("_toggle others)")
 
 
@@ -280,6 +308,7 @@ def test_latest_account_keys_are_those_of_search() -> None:
     keys = bound(picker.app(here=None).fzf_args())
     assert keys["alt-p"].endswith("_toggle accounts personal)")
     assert keys["alt-w"].endswith("_toggle accounts work)")
+    assert keys["alt-g"].endswith("_toggle accounts agy)")
     assert keys["alt-a"].endswith("_toggle accounts both)")
 
 

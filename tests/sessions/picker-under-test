@@ -26,12 +26,14 @@ import time
 from pathlib import Path
 
 from agent_sessions import db, index, latest, picker, wormhole
+from agent_sessions.sources.agy import AgySource
 from agent_sessions.sources.claude import ClaudeSource
 
 home = Path(os.environ["PICKER_HOME"])
 db.DB_PATH = home / "index.db"
 index.SOURCES["claude"] = ClaudeSource(home / "work" / "projects", "claude")
 index.SOURCES["claude-personal"] = ClaudeSource(home / "personal" / "projects", "claude-personal")
+index.SOURCES["agy"] = AgySource(home / "agy", "agy")
 project = os.environ.get("PICKER_PROJECT")
 wormhole.worktrees = lambda: (
     [wormhole.Worktree("wormhole", project, repo="wormhole")] if project else []

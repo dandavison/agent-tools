@@ -35,7 +35,7 @@ SESSIONS = f"{shlex.quote(sys.executable)} -m agent_sessions.cli"
 FILTERS = "AGENT_SESSIONS_PICKER"
 
 # Each account as a row shows it: the letter its toggle shows on the mode line.
-ACCOUNTS = {"claude": "w", "claude-personal": "p"}
+ACCOUNTS = {"claude": "w", "claude-personal": "p", "agy": "g"}
 
 # More than a terminal shows, so that typing to filter them finds something.
 LATEST_LIMIT = 30
@@ -303,14 +303,15 @@ def _new(preview: str) -> Live:
 
 # The accounts each choice shows, as their agents, and as the mode line shows them.
 ACCOUNT_CHOICES = {
-    "both": (["claude-personal", "claude"], "p w"),
+    "both": (["claude-personal", "claude", "agy"], "p w g"),
     "personal": (["claude-personal"], "p"),
     "work": (["claude"], "w"),
+    "agy": (["agy"], "g"),
 }
 
 
 def _account_toggles(app: Live) -> None:
-    """alt-p and alt-w show only the personal or work account, alt-a both."""
+    """alt-p, alt-w and alt-g show one source; alt-a shows all."""
     app.toggle(
         "accounts",
         values=list(ACCOUNT_CHOICES),
@@ -318,14 +319,17 @@ def _account_toggles(app: Live) -> None:
         keys={
             "alt-p": ("personal", "Only the personal account"),
             "alt-w": ("work", "Only the work account"),
-            "alt-a": ("both", "Both accounts"),
+            "alt-g": ("agy", "Only agy"),
+            "alt-a": ("both", "All accounts"),
         },
     )
 
 
 def _accounts_shown(agent: str | None) -> dict[str, str]:
-    """The accounts to start with: both, or the one asked for."""
-    chosen = {"claude": "work", "claude-personal": "personal"}.get(agent or "", "both")
+    """The accounts to start with: all, or the one asked for."""
+    chosen = {"claude": "work", "claude-personal": "personal", "agy": "agy"}.get(
+        agent or "", "both"
+    )
     return {"accounts": chosen}
 
 

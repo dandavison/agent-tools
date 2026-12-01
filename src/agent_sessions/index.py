@@ -15,6 +15,7 @@ from pathlib import Path
 
 from agent_sessions import contexts, db, slack, wormhole
 from agent_sessions.sources import Source
+from agent_sessions.sources.agy import AgySource
 from agent_sessions.sources.claude import ClaudeSource
 
 SOURCES: dict[str, Source] = {
@@ -22,6 +23,7 @@ SOURCES: dict[str, Source] = {
     "claude-personal": ClaudeSource(
         Path.home() / ".claude-personal" / "projects", "claude-personal"
     ),
+    "agy": AgySource(),
 }
 
 

@@ -16,6 +16,7 @@ from conftest import assistant, text_block, tool_use, user
 
 from agent_sessions import cli, db, index, latest, web, wormhole
 from agent_sessions.models import Running
+from agent_sessions.sources.agy import AgySource
 from agent_sessions.sources.claude import ClaudeSource, encode
 
 
@@ -54,6 +55,7 @@ def accounts(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Path]
 
     monkeypatch.setitem(index.SOURCES, "claude", ClaudeSource(work, "claude"))
     monkeypatch.setitem(index.SOURCES, "claude-personal", ClaudeSource(personal, "claude-personal"))
+    monkeypatch.setitem(index.SOURCES, "agy", AgySource(tmp_path / "agy", "agy"))
     for source in index.SOURCES.values():
         monkeypatch.setattr(source, "live", dict)
     monkeypatch.setattr(

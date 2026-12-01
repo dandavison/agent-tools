@@ -430,7 +430,7 @@ $ agent sessions forget 7e90a7c6              # or any unambiguous prefix of it
 
 List the sessions most recently active, with the last thing said in each.
 
-- `--account` — Which Claude account's sessions.
+- `--account` — Which account's sessions.
 - `-n, --limit` — How many.
 
 ### `agent sessions ls`

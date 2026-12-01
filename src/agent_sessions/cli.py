@@ -390,7 +390,7 @@ def list_sessions(
     type=click.Choice(["all", *latest.ACCOUNTS]),
     default="all",
     show_default=True,
-    help="Which Claude account's sessions.",
+    help="Which account's sessions.",
 )
 @click.option("-n", "--limit", default=latest.SHOWN, show_default=True, help="How many.")
 @format_option

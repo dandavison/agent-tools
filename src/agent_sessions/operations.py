@@ -25,7 +25,11 @@ def account_of(id: str) -> str:
 
 
 def other_account(id: str) -> str:
-    return next(name for name in latest.ACCOUNTS if name != account_of(id))
+    return next(
+        name
+        for name, agent in latest.ACCOUNTS.items()
+        if name != account_of(id) and isinstance(index.SOURCES.get(agent), ClaudeSource)
+    )
 
 
 def close(conn: sqlite3.Connection, id: str) -> str:
@@ -42,10 +46,13 @@ def close(conn: sqlite3.Connection, id: str) -> str:
 def send(conn: sqlite3.Connection, id: str, message: str) -> str:
     """Start a session that is not running, with the message as its first prompt.
 
-    A running session is refused: Claude Code has no supported way to put a
-    message into a running session as if I had typed it.
+    A running session is refused: there is no supported way to put a message
+    into a running session as if I had typed it.
     """
-    session, source = _claude(conn, id)
+    session = latest.find(conn, id)
+    if session is None:
+        raise Refused(f"No single session matches {id!r}. Nothing has been changed.")
+    source = index.SOURCES[session["agent"]]
     if session["native_id"] in source.live():
         raise Refused(f"{session['id']} is running. Nothing has been changed.")
     try:

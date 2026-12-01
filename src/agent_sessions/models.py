@@ -14,6 +14,10 @@ class Discovered:
     size: int
     mtime: int
 
+    @property
+    def native_id(self) -> str:
+        return self.id.partition(":")[2]
+
 
 @dataclass(slots=True)
 class Session:

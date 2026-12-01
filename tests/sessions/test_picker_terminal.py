@@ -323,7 +323,7 @@ def test_alt_p_alt_w_and_alt_a_choose_the_accounts(start) -> None:
     picker.key("M-p")
     picker.until(lambda: showing(" p others", older=False, newer=True), "personal only")
     picker.key("M-a")
-    picker.until(lambda: showing("p w others", older=True, newer=True), "both")
+    picker.until(lambda: showing("p w g others", older=True, newer=True), "both")
 
 
 def test_only_running_sessions_are_shown_until_alt_comma(start, tmp_path: Path) -> None:
@@ -334,10 +334,10 @@ def test_only_running_sessions_are_shown_until_alt_comma(start, tmp_path: Path) 
     picker = start(PICKER_TOGGLES="{}")
     assert "the newer question" in picker.screen()
     assert "the older question" not in picker.screen()
-    assert picker.screen().rstrip().endswith("p w")
+    assert picker.screen().rstrip().endswith("p w g")
     picker.key("M-,")
     picker.until(lambda: "the older question" in picker.screen(), "the others")
-    assert picker.screen().rstrip().endswith("p w others")
+    assert picker.screen().rstrip().endswith("p w g others")
 
 
 def test_a_refresh_asked_for_on_its_socket_shows_what_has_changed(start, tmp_path: Path) -> None:

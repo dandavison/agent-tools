@@ -15,7 +15,7 @@ from agent_sessions.models import Block, Delta, Discovered, Ran, Said
 from agent_sessions.sources import Source
 
 # Which agent-sessions source each account is.
-ACCOUNTS = {"work": "claude", "personal": "claude-personal"}
+ACCOUNTS = {"work": "claude", "personal": "claude-personal", "agy": "agy"}
 SHOWN = 5
 # How many blocks from the end of each transcript are shown.
 TAIL = 6
@@ -56,7 +56,7 @@ def latest(agents: list[str], n: int = SHOWN, running_only: bool = False) -> lis
             for d in index.SOURCES[a].discover()
             # Chosen before reading, since a running session can be one of many
             # less recently active than the newest that have finished.
-            if not running_only or d.path.stem in running[a]
+            if not running_only or d.native_id in running[a]
         ),
         key=lambda pair: pair[1].mtime,
         reverse=True,
@@ -112,7 +112,7 @@ def transcript(id: str) -> tuple[str, Path] | None:
         for name, source in index.SOURCES.items()
         if agent in ("", name)
         for discovered in source.discover()
-        if discovered.path.stem.startswith(native_id)
+        if discovered.native_id.startswith(native_id)
     ]
     return found[0] if len(found) == 1 else None
 
@@ -124,13 +124,27 @@ def on_disk(id: str) -> list[str]:
         name
         for name, source in index.SOURCES.items()
         if agent in ("", name)
-        and any(found.path.stem.startswith(native_id) for found in source.discover())
+        and any(found.native_id.startswith(native_id) for found in source.discover())
     ]
 
 
 def doing(block: Ran) -> str:
     """A tool call in one line: the tool, and the argument that says what it was for."""
-    for key in ("description", "command", "file_path", "pattern", "url", "query", "prompt"):
+    for key in (
+        "toolSummary",
+        "CommandLine",
+        "Path",
+        "TargetFile",
+        "Query",
+        "Prompt",
+        "description",
+        "command",
+        "file_path",
+        "pattern",
+        "url",
+        "query",
+        "prompt",
+    ):
         if isinstance(value := block.input.get(key), str) and value:
             return f"{block.tool}: {' '.join(value.split())[:160]}"
     return block.tool
