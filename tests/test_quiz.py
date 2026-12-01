@@ -142,6 +142,7 @@ def quiz(
             **{k: v for k, v in os.environ.items() if k != "AGENT_MODEL"},
             "PATH": f"{home / 'bin'}:{os.environ['PATH']}",
             "AGENT_MODELS": str(home / "agent-models.toml"),
+            "AGENT_PICK_HISTORY": str(home / "pick-history.json"),
             "QUIZ_HOME": str(home),
         },
     )

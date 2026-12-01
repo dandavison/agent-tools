@@ -120,6 +120,7 @@ def run(
             **base_env,
             "PATH": f"{home / 'bin'}:{PATH_WITHOUT_SCRIPTS}",
             "AGENT_MODELS": str(home / "agent-models.toml"),
+            "AGENT_PICK_HISTORY": str(home / "pick-history.json"),
             **exec_path,
             **(env or {}),
         },

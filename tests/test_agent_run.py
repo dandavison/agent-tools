@@ -260,6 +260,7 @@ def run(
             "PATH": f"{home / 'bin'}:{os.environ['PATH']}",
             "AGENT_MODELS": str(home / "agent-models.toml"),
             "AGENT_PRICES": str(home / "openrouter-models.json"),
+            "AGENT_PICK_HISTORY": str(home / "pick-history.json"),
             **(env or {}),
         },
     )

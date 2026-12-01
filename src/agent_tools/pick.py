@@ -1,6 +1,7 @@
 """Choose a model from ~/.config/agent-models.toml and print it as JSON.
 
-The model is $AGENT_MODEL if set, else NAME, else chosen with fzf. Then, for a model with
+The model is $AGENT_MODEL if set, else NAME, else chosen with fzf (offered in
+most-recently-used order, tracked separately per identity). Then, for a model with
 `efforts`, the effort is $AGENT_EFFORT if set, else -e EFFORT, else chosen with fzf, starting on
 the model's default `effort` (with --no-fzf, the default is used without asking). It is always
 passed to the harness, so that a harness's own saved default (e.g. from claude's /effort) never
@@ -28,6 +29,7 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
 import urllib.request
 from dataclasses import dataclass
 from decimal import Decimal
@@ -92,7 +94,7 @@ def pick(
     cfg = load()
     try:
         identity = cfg.identity(flag, anywhere, default_identity)
-        models = available(cfg)
+        models = order_by_recency(available(cfg), identity.name)
         name = os.environ.get("AGENT_MODEL") or name
         model = find(
             models, name or fzf(format_rows(models), f"identity: {identity.name}")
@@ -103,6 +105,7 @@ def pick(
         command = harness(model.harness).command(model.id, effort)
     except (ConfigError, Unsupported) as e:
         sys.exit(f"agent pick: {e}")
+    record_pick(identity.name, model.name)
     return Pick(
         model.name,
         model.harness,
@@ -164,6 +167,44 @@ def check_login(profile: Profile) -> None:
 
 def available(cfg: Config) -> list[Model]:
     return [m for m in cfg.models if is_healthy(m)]
+
+
+def history_path() -> Path:
+    return Path(
+        os.environ.get("AGENT_PICK_HISTORY", "~/.local/state/agent/pick-history.json")
+    ).expanduser()
+
+
+def load_history() -> dict[str, list[str]]:
+    path = history_path()
+    if not path.exists():
+        return {}
+    return json.loads(path.read_text())
+
+
+def order_by_recency(models: list[Model], identity: str) -> list[Model]:
+    recent = load_history().get(identity, [])
+    rank = {name: i for i, name in enumerate(recent)}
+    return sorted(models, key=lambda m: (m.name not in rank, rank.get(m.name, 0)))
+
+
+def record_pick(identity: str, model_name: str) -> None:
+    history = load_history()
+    history[identity] = [
+        model_name,
+        *(name for name in history.get(identity, []) if name != model_name),
+    ]
+    path = history_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
+    try:
+        with os.fdopen(fd, "w") as f:
+            json.dump(history, f, indent=2)
+            f.write("\n")
+        os.replace(tmp, path)
+    except BaseException:
+        os.unlink(tmp)
+        raise
 
 
 def is_healthy(model: Model) -> bool:

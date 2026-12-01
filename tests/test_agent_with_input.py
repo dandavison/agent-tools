@@ -102,6 +102,7 @@ def run(
             **{k: v for k, v in os.environ.items() if k != "AGENT_MODEL"},
             "PATH": f"{home / 'bin'}:{os.environ['PATH']}",
             "AGENT_MODELS": str(home / "agent-models.toml"),
+            "AGENT_PICK_HISTORY": str(home / "pick-history.json"),
             "TMUX": "fake",
             "TMUX_PANE": "%0",
             **(env or {}),
