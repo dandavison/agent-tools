@@ -141,6 +141,7 @@ def run(
             **{k: v for k, v in os.environ.items() if k != "AGENT_MODEL"},
             "AGENT_MODELS": str(config),
             "AGENT_PRICES": str(config.parent / "openrouter-models.json"),
+            "AGENT_PICK_HISTORY": str(config.parent / "pick-history.json"),
             **(env or {}),
         },
     )
@@ -280,6 +281,7 @@ def test_ctrl_c_in_fzf_exits_without_traceback(config: Path) -> None:
             "PATH": f"{config.parent}:{os.environ['PATH']}",
             "AGENT_MODELS": str(config),
             "AGENT_PRICES": str(config.parent / "openrouter-models.json"),
+            "AGENT_PICK_HISTORY": str(config.parent / "pick-history.json"),
         },
     )
     assert result.returncode == 130
@@ -581,3 +583,47 @@ def test_default_effort_not_in_efforts_fails(config: Path) -> None:
     result = run(config, "-e", "low", "sonnet")
     assert result.returncode != 0
     assert "medium" in result.stderr
+
+
+def pick_via_fzf(
+    config: Path, choice: str, *args: str, cwd: Path | None = None
+) -> list[str]:
+    stdin = config.parent / "fzf.stdin"
+    env = fake_fzf(config, f'cat > "{stdin}"; echo {choice}')
+    result = run(config, *args, env=env, cwd=cwd)
+    assert result.returncode == 0, result.stderr
+    return [line.split()[0] for line in stdin.read_text().splitlines()]
+
+
+def test_picker_offers_models_in_most_recently_used_order(config: Path) -> None:
+    assert run(config, "luna").returncode == 0
+    assert run(config, "-e", "low", "neon").returncode == 0
+
+    offered = pick_via_fzf(config, "opus")
+    assert offered == ["neon", "luna", "opus", "sonnet", "terra"]
+
+    offered_again = pick_via_fzf(config, "luna")
+    assert offered_again == ["opus", "neon", "luna", "sonnet", "terra"]
+
+
+def test_picker_recency_is_separate_for_work_and_personal(config: Path) -> None:
+    assert run(config, "luna", cwd=config.parent / "work").returncode == 0
+    assert (
+        run(config, "-e", "high", "sonnet", cwd=config.parent / "personal").returncode
+        == 0
+    )
+
+    work_order = pick_via_fzf(config, "opus", cwd=config.parent / "work")
+    assert work_order == ["luna", "opus", "sonnet", "terra", "neon"]
+
+    personal_order = pick_via_fzf(config, "opus", cwd=config.parent / "personal")
+    assert personal_order == ["sonnet", "opus", "terra", "luna", "neon"]
+
+
+def test_failed_pick_does_not_update_recency(config: Path) -> None:
+    assert (
+        run(config, "-e", "low", "neon", cwd=config.parent / "personal").returncode != 0
+    )
+
+    personal_order = pick_via_fzf(config, "opus", cwd=config.parent / "personal")
+    assert personal_order == ["opus", "sonnet", "terra", "luna", "neon"]
