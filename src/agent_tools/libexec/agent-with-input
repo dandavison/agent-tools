@@ -83,7 +83,28 @@ send_newline() {
 tmux select-pane -t "$pane" -d
 
 (
-    trap 'tmux select-pane -t "$pane" -e' EXIT
+    spinner_pid=""
+    cleanup() {
+        if [[ -n "$spinner_pid" ]]; then
+            kill "$spinner_pid" 2>/dev/null || true
+            wait "$spinner_pid" 2>/dev/null || true
+        fi
+        tmux select-pane -t "$pane" -e 2>/dev/null || true
+        tmux display-message -t "$pane" -C -N -d 1 "" >/dev/null 2>&1 || true
+    }
+    trap cleanup EXIT
+
+    (
+        frames=(⠋ ⠙ ⠹ ⠸ ⠼ ⠴ ⠦ ⠧ ⠇ ⠏)
+        i=0
+        while true; do
+            tmux display-message -t "$pane" -C -N -d 500 \
+                "${frames[i]} Waiting to paste input..." || true
+            i=$(( (i + 1) % ${#frames[@]} ))
+            sleep 0.12
+        done
+    ) >/dev/null 2>&1 &
+    spinner_pid=$!
 
     # Wait for the agent UI to render in the pane.
     if [[ "${agent[0]}" == claude ]]; then
