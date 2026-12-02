@@ -174,3 +174,13 @@ def test_disables_pane_input_until_paste(home: Path) -> None:
     enable_idx = calls.index("select-pane -t %0 -e")
     paste_idx = next(i for i, c in enumerate(calls) if c.startswith("paste-buffer "))
     assert disable_idx < capture_idx < enable_idx < paste_idx
+
+
+def test_shows_spinner_while_waiting_to_paste(home: Path) -> None:
+    result = run(home, "-m", "opus")
+    assert result.returncode == 0, result.stderr
+    calls = (home / "bin" / "tmux.log").read_text().splitlines()
+    spinner_msgs = [c for c in calls if "Waiting to paste input..." in c]
+    assert len(spinner_msgs) >= 2
+    assert len(set(spinner_msgs)) >= 2
+    assert calls[-1].startswith("display-message -t %0 -C -N -d 1")
